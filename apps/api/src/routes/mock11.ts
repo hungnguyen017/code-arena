@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { createMockScan, getMockScan, getMockScanRow } from "../similarity/mock-store";
 import type { AppEnv } from "../types";
+import { validator } from "hono-openapi";
 
 /** HTTP giả lập API Nhóm 1.1 — mount tại /api/mock/1.1 (công khai, không cần đăng nhập). */
 export const mock11Routes = new Hono<AppEnv>();
@@ -15,13 +16,19 @@ const requestSchema = z.object({
     .min(1),
 });
 
-mock11Routes.post("/api/v1/similarity/scans", async (c) => {
-  if (!c.req.header("X-API-Key")?.trim()) return c.json({ error: "missing_api_key" }, 401);
-  const parsed = requestSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "bad_request", details: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) }, 400);
-  const accepted = await createMockScan(c.get("db"), parsed.data, c.env.APP_URL);
+mock11Routes.post(
+  "/api/v1/similarity/scans",
+  async (c, next) => (c.req.header("X-API-Key")?.trim() ? next() : c.json({ error: "missing_api_key" }, 401)),
+  validator("json", requestSchema, (result, c) => {
+    if (!result.success) {
+      return c.json({ error: "bad_request", details: result.error.map((i) => `${(i.path ?? []).map((k) => (typeof k === "object" ? k.key : k)).join(".")}: ${i.message}`) }, 400);
+    }
+  }),
+  async (c) => {
+  const accepted = await createMockScan(c.get("db"), c.req.valid("json"), c.env.APP_URL);
   return c.json(accepted, 202);
-});
+  },
+);
 
 mock11Routes.get("/api/v1/similarity/scans/:scanId", async (c) => {
   const r = await getMockScan(c.get("db"), c.req.param("scanId"));

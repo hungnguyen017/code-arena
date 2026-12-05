@@ -4,6 +4,8 @@ import { requireTeacher } from "../auth/session";
 import { getPublicSettings, getSettings, saveSettings } from "../lib/settings";
 import { createSandboxRunner, SandboxError } from "../sandbox";
 import type { AppEnv } from "../types";
+import { describeRoute, resolver } from "hono-openapi";
+import { z } from "zod";
 
 const isSection = (s: string): s is SettingsSection => (settingsSections as string[]).includes(s);
 
@@ -22,14 +24,22 @@ settingsRoutes.use("*", requireTeacher);
 
 settingsRoutes.get("/", async (c) => c.json(await getPublicSettings(c.var.db, c.env)));
 
-settingsRoutes.put("/:section", async (c) => {
+settingsRoutes.put(
+  "/:section",
+  describeRoute({
+    requestBody: {
+      content: { "application/json": { schema: resolver(z.union(settingsSections.map((k) => settingsUpdateSchema(k)))) } },
+    },
+  }),
+  async (c) => {
   const section = c.req.param("section");
   if (!isSection(section)) return c.notFound();
   const parsed = settingsUpdateSchema(section).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
   await saveSettings(c.var.db, c.env, section, parsed.data, c.var.user!.id);
   return c.json(await getPublicSettings(c.var.db, c.env));
-});
+  },
+);
 
 settingsRoutes.post("/test/llm", async (c) => {
   const cfg = await getSettings(c.var.db, c.env, "llm");

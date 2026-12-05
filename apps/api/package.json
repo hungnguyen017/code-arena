@@ -16,8 +16,10 @@
     "arctic": "^3.7.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "hono-openapi": "^1.6.0",
     "postgres": "^4.2.0",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11",

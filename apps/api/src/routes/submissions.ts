@@ -16,6 +16,7 @@ import { loadRubric } from "../grading/queries";
 import { getSettings } from "../lib/settings";
 import { createSandboxRunner, LEGACY_ASSIGNMENT_MESSAGE, parseSignature, runFunctionTests, SandboxError } from "../sandbox";
 import type { AppEnv } from "../types";
+import { jsonBody } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (s: string) => UUID_RE.test(s);
@@ -29,11 +30,10 @@ submissionRoutes.use("/assignments/:id/run", requireUser);
 submissionRoutes.use("/submissions/*", requireUser);
 
 /** Nộp bài: lưu bài nộp rồi khởi động workflow chấm. */
-submissionRoutes.post("/assignments/:id/submissions", async (c) => {
+submissionRoutes.post("/assignments/:id/submissions", jsonBody(submitInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
-  const parsed = submitInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
+  const body = c.req.valid("json");
 
   const db = c.var.db;
   const user = c.var.user!;
@@ -43,7 +43,7 @@ submissionRoutes.post("/assignments/:id/submissions", async (c) => {
   });
   // Bài tập thuộc bộ dữ liệu thực nghiệm: SV không thấy/không nộp được.
   if (!assignment || (assignment.isDataset && user.role !== "teacher")) return c.json({ error: "not_found" }, 404);
-  if (!assignment.languages.includes(parsed.data.language)) {
+  if (!assignment.languages.includes(body.language)) {
     return c.json({ error: "language_not_allowed", allowed: assignment.languages }, 400);
   }
   // GV luôn được nộp (để kiểm tra lời giải mẫu).
@@ -56,8 +56,8 @@ submissionRoutes.post("/assignments/:id/submissions", async (c) => {
     .values({
       assignmentId: assignment.id,
       studentId: user.id,
-      language: parsed.data.language,
-      sourceCode: parsed.data.sourceCode,
+      language: body.language,
+      sourceCode: body.sourceCode,
       status: "queued",
     })
     .returning({ id: submissions.id });
@@ -75,16 +75,15 @@ submissionRoutes.post("/assignments/:id/submissions", async (c) => {
 });
 
 /** Chạy thử với test mẫu — không lưu gì. stdout = giá trị hàm trả về (đã chuẩn hoá), stderr = print của SV / lỗi. */
-submissionRoutes.post("/assignments/:id/run", async (c) => {
+submissionRoutes.post("/assignments/:id/run", jsonBody(runInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
-  const parsed = runInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
+  const body = c.req.valid("json");
 
   const db = c.var.db;
   const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, id) });
   if (!assignment || (assignment.isDataset && c.var.user!.role !== "teacher")) return c.json({ error: "not_found" }, 404);
-  if (!assignment.languages.includes(parsed.data.language)) {
+  if (!assignment.languages.includes(body.language)) {
     return c.json({ error: "language_not_allowed", allowed: assignment.languages }, 400);
   }
   const samples = await db
@@ -100,9 +99,9 @@ submissionRoutes.post("/assignments/:id/run", async (c) => {
     const runner = createSandboxRunner(await getSettings(db, c.env, "sandbox"));
     const res = await runFunctionTests(
       runner,
-      parsed.data.language,
+      body.language,
       signature,
-      parsed.data.sourceCode,
+      body.sourceCode,
       samples.map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expectedOutput })),
       { timeLimitMs: assignment.timeLimitMs, memoryLimitMb: assignment.memoryLimitMb },
     );

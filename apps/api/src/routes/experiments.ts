@@ -15,6 +15,7 @@ import { loadDataset, publicDataset, publicItem } from "../experiments/dataset";
 import { computeMetrics, countLeaks, toCsv } from "../experiments/metrics";
 import { getSettings } from "../lib/settings";
 import type { AppEnv } from "../types";
+import { jsonBody } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (s: string) => UUID_RE.test(s);
@@ -31,18 +32,17 @@ experimentRoutes.get("/dataset", async (c) => {
   return c.json(publicDataset(await loadDataset(c.var.db, c.env)));
 });
 
-experimentRoutes.put("/dataset/items/:submissionId/ground-truth", async (c) => {
+experimentRoutes.put("/dataset/items/:submissionId/ground-truth", jsonBody(groundTruthInputSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
-  const parsed = groundTruthInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
+  const body = c.req.valid("json");
   const db = c.var.db;
 
   const ds = await loadDataset(db, c.env, { submissionIds: [submissionId] });
   const item = ds.items[0];
   if (!item) return c.json({ error: "not_found" }, 404);
   const rubric = ds.rubricByAssignment.get(item.assignmentId) ?? [];
-  const scores = parsed.data.scores;
+  const scores = body.scores;
   const keys = new Set(rubric.map((r) => r.key));
   const missing = [...keys].filter((k) => !(k in scores));
   const extra = Object.keys(scores).filter((k) => !keys.has(k));
@@ -65,15 +65,14 @@ experimentRoutes.put("/dataset/items/:submissionId/ground-truth", async (c) => {
   return c.json(publicItem(updated));
 });
 
-experimentRoutes.patch("/dataset/items/:submissionId", async (c) => {
+experimentRoutes.patch("/dataset/items/:submissionId", jsonBody(datasetItemPatchSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
-  const parsed = datasetItemPatchSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
+  const body = c.req.valid("json");
   const db = c.var.db;
   const set: Partial<typeof datasetItems.$inferInsert> = {};
-  if (parsed.data.category !== undefined) set.category = parsed.data.category;
-  if (parsed.data.inConsistencySet !== undefined) set.inConsistencySet = parsed.data.inConsistencySet;
+  if (body.category !== undefined) set.category = body.category;
+  if (body.inConsistencySet !== undefined) set.inConsistencySet = body.inConsistencySet;
   if (Object.keys(set).length) {
     const rows = await db
       .update(datasetItems)
@@ -118,10 +117,9 @@ experimentRoutes.get("/", async (c) => {
   return c.json<ExperimentSummary[]>(rows.map((e) => toSummary(e, counts.get(e.id))));
 });
 
-experimentRoutes.post("/", async (c) => {
-  const parsed = experimentInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
-  const input = parsed.data;
+experimentRoutes.post("/", jsonBody(experimentInputSchema), async (c) => {
+  const body = c.req.valid("json");
+  const input = body;
   const db = c.var.db;
 
   // Một thí nghiệm tại một thời điểm (dùng chung hạn mức gọi LLM).

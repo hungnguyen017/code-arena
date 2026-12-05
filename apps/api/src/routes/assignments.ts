@@ -15,6 +15,7 @@ import type { Db } from "../db/client";
 import { assignments, rubricCriteria, submissions, testCases } from "../db/schema";
 import { parseSignature } from "../sandbox/function";
 import type { AppEnv } from "../types";
+import { jsonBody } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -129,10 +130,9 @@ assignmentRoutes.get("/", async (c) => {
   );
 });
 
-assignmentRoutes.post("/", requireTeacher, async (c) => {
-  const parsed = assignmentInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
-  const norm = normalizeInput(parsed.data);
+assignmentRoutes.post("/", requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
+  const body = c.req.valid("json");
+  const norm = normalizeInput(body);
   if (!norm.ok) return c.json({ error: "invalid_tests", messages: norm.messages }, 400);
   const input = norm.input;
   const db = c.var.db;
@@ -216,12 +216,11 @@ assignmentRoutes.get("/:id", async (c) => {
   return c.json(detail);
 });
 
-assignmentRoutes.put("/:id", requireTeacher, async (c) => {
+assignmentRoutes.put("/:id", requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
-  const parsed = assignmentInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
-  const norm = normalizeInput(parsed.data);
+  const body = c.req.valid("json");
+  const norm = normalizeInput(body);
   if (!norm.ok) return c.json({ error: "invalid_tests", messages: norm.messages }, 400);
   const input = norm.input;
   const db = c.var.db;

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { authRoutes } from "./auth/oauth";
 import { loadUser } from "./auth/session";
 import { createDb } from "./db/client";
+import { HTTPException } from "hono/http-exception";
 import { buildOpenApi, DOCS_HTML } from "./docs/openapi";
 import { startDueGradings } from "./grading/start";
 import { assignmentRoutes } from "./routes/assignments";
@@ -28,7 +29,7 @@ app.use("*", async (c, next) => {
 app.use("*", loadUser);
 
 app.get("/docs", (c) => c.html(DOCS_HTML));
-app.get("/openapi.json", (c) => c.json(buildOpenApi(new URL(c.req.url).origin)));
+app.get("/openapi.json", async (c) => c.json(await buildOpenApi(app)));
 
 app.route("/auth", authRoutes);
 app.route("/settings", settingsRoutes);
@@ -40,6 +41,7 @@ app.route("/mock/1.1", mock11Routes);
 app.route("/assignments", assignmentRoutes);
 
 app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ error: "validation_error", issues: [{ path: [], message: err.message }] }, err.status);
   console.error(err);
   return c.json({ error: "internal_error" }, 500);
 });

@@ -22,6 +22,7 @@ import {
 import { startGrading } from "../grading/start";
 import { getSettings } from "../lib/settings";
 import type { AppEnv } from "../types";
+import { jsonBody } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (s: string) => UUID_RE.test(s);
@@ -120,12 +121,11 @@ gradingRoutes.get("/assignments/:id/gradebook", async (c) => {
 });
 
 /** GV duyệt hoặc sửa điểm. */
-gradingRoutes.patch("/grades/:submissionId", async (c) => {
+gradingRoutes.patch("/grades/:submissionId", jsonBody(gradeUpdateInputSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
-  const parsed = gradeUpdateInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
-  const input = parsed.data;
+  const body = c.req.valid("json");
+  const input = body;
   if (input.action === "override" && input.teacherScore === undefined) {
     return c.json(
       { error: "validation_error", issues: [{ path: ["teacherScore"], message: "teacherScore là bắt buộc khi override" }] },
