@@ -24,13 +24,36 @@ export const testCaseInputSchema = z.object({
 });
 export type TestCaseInput = z.infer<typeof testCaseInputSchema>;
 
-export const rubricCriterionInputSchema = z.object({
-  id: z.uuid().optional(),
-  key: z.string().regex(/^[a-z][a-z0-9_]*$/, "chỉ gồm a-z, 0-9, _"),
-  name: z.string().min(1).max(100),
-  description: z.string().max(1000),
-  maxPoints: z.number().positive().max(10),
-});
+/**
+ * One descriptive level of a rubric criterion (e.g. 1 → "Sai hầu hết test", 5 → "Đúng mọi test, kể cả biên").
+ * Display only: shown to students/teachers and passed to the AI as guidance; nobody grades "per level".
+ */
+export const rubricLevelSchema = z
+  .object({
+    points: z.number().min(0).max(10),
+    description: z.string().min(1).max(500),
+  })
+  .meta({ id: "RubricLevel" });
+export type RubricLevel = z.infer<typeof rubricLevelSchema>;
+
+export const rubricCriterionInputSchema = z
+  .object({
+    id: z.uuid().optional(),
+    key: z.string().regex(/^[a-z][a-z0-9_]*$/, "chỉ gồm a-z, 0-9, _"),
+    name: z.string().min(1).max(100),
+    description: z.string().max(1000),
+    maxPoints: z.number().positive().max(10),
+    /** Optional level descriptions, sorted by points ascending; empty = none. */
+    levels: z.array(rubricLevelSchema).max(10).default([]),
+  })
+  .refine((c) => c.levels.every((l) => l.points <= c.maxPoints + 1e-9), {
+    message: "Điểm của mức không được vượt quá điểm tối đa của tiêu chí",
+    path: ["levels"],
+  })
+  .refine((c) => new Set(c.levels.map((l) => l.points)).size === c.levels.length, {
+    message: "Các mức bị trùng điểm",
+    path: ["levels"],
+  });
 export type RubricCriterionInput = z.infer<typeof rubricCriterionInputSchema>;
 
 export const RUBRIC_TOTAL = 10;
@@ -98,6 +121,8 @@ export const rubricCriterionSchema = z
     name: z.string(),
     description: z.string(),
     maxPoints: z.number(),
+    /** Level descriptions, sorted by points ascending (may be empty). */
+    levels: z.array(rubricLevelSchema),
   })
   .meta({ id: "RubricCriterion" });
 export type RubricCriterion = z.infer<typeof rubricCriterionSchema>;
@@ -118,8 +143,6 @@ export const assignmentSummarySchema = z
     submissionCount: z.number(),
     /** Student only: status of own latest submission. */
     myLatest: z.object({ id: z.string(), status: submissionStatusSchema, verdict: verdictSchema.nullable() }).nullable(),
-    /** Belongs to the experiment dataset (visible to teachers only; not officially graded). */
-    isDataset: z.boolean(),
   })
   .meta({ id: "AssignmentSummary" });
 export type AssignmentSummary = z.infer<typeof assignmentSummarySchema>;
@@ -143,8 +166,6 @@ export const assignmentDetailSchema = z
     testCases: z.array(testCaseSchema),
     hiddenTestCount: z.number(),
     rubric: z.array(rubricCriterionSchema),
-    /** Belongs to the experiment dataset (visible to teachers only; not officially graded). */
-    isDataset: z.boolean(),
   })
   .meta({ id: "AssignmentDetail" });
 export type AssignmentDetail = z.infer<typeof assignmentDetailSchema>;

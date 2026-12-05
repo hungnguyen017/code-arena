@@ -24,7 +24,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
-import { isDatasetAssignment } from "../../lib/experimentsApi";
 import { deleteAssignment, formatDateTime, getAssignment, getGradebook, getGradingState, listSubmissions, startGrading } from "../../lib/teacherApi";
 
 export function TeacherAssignmentPage() {
@@ -128,15 +127,6 @@ export function TeacherAssignmentPage() {
   return (
     <div className="flex flex-col gap-4">
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-      {isDatasetAssignment(a) && (
-        <Alert>
-          <AlertTitle>Bài tập dữ liệu thực nghiệm</AlertTitle>
-          <AlertDescription>
-            Bài này chỉ dùng cho thực nghiệm, không chấm điểm chính thức.{" "}
-            <Link to="/experiments" className="font-medium underline">Đi tới Thực nghiệm</Link>
-          </AlertDescription>
-        </Alert>
-      )}
       <Card>
         <CardHeader>
           <div className="flex items-start justify-between gap-3">
@@ -145,7 +135,7 @@ export function TeacherAssignmentPage() {
               <div><GradingBadge status={a.gradingStatus} /></div>
             </div>
             <div className="flex gap-2">
-              {!isDatasetAssignment(a) && <GradeButton state={gstate} starting={starting} onStart={onGrade} />}
+              <GradeButton state={gstate} starting={starting} onStart={onGrade} />
               <Button asChild variant="outline">
                 <Link to={`/assignments/${a.id}/edit`}><Pencil />Sửa</Link>
               </Button>
@@ -182,6 +172,11 @@ export function TeacherAssignmentPage() {
                   <li key={c.id}>
                     <b>{c.name}</b> ({c.maxPoints} điểm)
                     {c.description && <span className="text-muted-foreground"> - {c.description}</span>}
+                    {c.levels.length > 0 && (
+                      <ul className="m-0 list-none pl-0 text-muted-foreground">
+                        {c.levels.map((l) => <li key={l.points}>{l.points}đ — {l.description}</li>)}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>

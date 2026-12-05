@@ -27,10 +27,17 @@ const LANG = { cpp: "C++", python: "Python" } as const;
 /**
  * Rubric block with a stable format (llm-stub.mjs parses this line):
  *   - [key] Tên — tối đa X điểm: mô tả
+ *     (optional next line) "  Mức điểm tham khảo: 1 = ...; 3 = ..." — guidance only
  */
 export function renderRubric(ctx: GradingContext): string {
   const total = ctx.rubric.reduce((s, c) => s + c.maxPoints, 0);
-  const rows = ctx.rubric.map((c) => `- [${c.key}] ${c.name} — tối đa ${fmt(c.maxPoints)} điểm: ${c.description.trim() || "(không có mô tả)"}`);
+  const rows = ctx.rubric.map((c) => {
+    const levels = [...(c.levels ?? [])].sort((a, b) => a.points - b.points);
+    const base = `- [${c.key}] ${c.name} — tối đa ${fmt(c.maxPoints)} điểm: ${c.description.trim() || "(không có mô tả)"}`;
+    return levels.length
+      ? `${base}\n  Mức điểm tham khảo: ${levels.map((l) => `${fmt(l.points)} = ${l.description.trim()}`).join("; ")}`
+      : base;
+  });
   return `# Rubric (tổng ${fmt(total)} điểm)\n${rows.join("\n")}`;
 }
 

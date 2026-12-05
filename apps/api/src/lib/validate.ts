@@ -1,6 +1,10 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { describeRoute, resolver, validator } from "hono-openapi";
+import type { Context } from "hono";
 import { z } from "zod";
+import type { AppEnv, User } from "../types";
+import { notFound } from "./errors";
+import { isUuid } from "./uuid";
 
 /** Validates the JSON body; the schema is also included in /api/openapi.json. */
 export const jsonBody = <S extends StandardSchemaV1>(schema: S) =>
@@ -34,3 +38,13 @@ export const redirects = ({ summary, description = "Redirect" }: Omit<DocOptions
 /** Small shared responses (documentation only). */
 export const okSchema = z.object({ ok: z.literal(true) });
 export const instanceIdSchema = z.object({ instanceId: z.string() });
+
+/** Route param that must be a UUID; anything else is 404 `{ error: "not_found" }` (same as a missing row). */
+export function uuidParam(c: Context, name: string): string {
+  const value = c.req.param(name) ?? "";
+  if (!isUuid(value)) throw notFound();
+  return value;
+}
+
+/** The logged-in user; only call behind requireUser / requireTeacher. */
+export const currentUser = (c: Context<AppEnv>): User => c.var.user!;

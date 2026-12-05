@@ -30,12 +30,6 @@
       "name": "grade-assignment",
       "binding": "GRADE_WORKFLOW",
       "class_name": "GradeAssignmentWorkflow"
-    },
-    // A/B/C experiments (src/workflows/experiment.ts): repeated grading, auto-pauses when LLM call quota runs out.
-    {
-      "name": "run-experiment",
-      "binding": "EXPERIMENT_WORKFLOW",
-      "class_name": "ExperimentWorkflow"
     }
   ],
   // Every 5 minutes: assignments past their deadline and not yet graded automatically start grade-assignment.

@@ -80,7 +80,7 @@ There is a single grading mode: students **only write a function** matching the 
     C++ wrong name / wrong signature → compile error with an explanation; wrong return type (Python) → WA; exception / crash → RE.
   - "Run", grading and the teacher's reference solution (submitted like a student) all go through the driver. Displayed stdout = the normalized return value,
     stderr = the student's prints / errors.
-  - Local testing (python3 + clang++/g++): `apps/api/scripts/driver-check.ts` compares driver output with `serializeValue`.
+  - Local testing (python3 + clang++/g++): `apps/api/test/driver.test.ts` (`npm test`) compares driver output with `serializeValue`.
   - Known limitations: doubles ≥ 1e21 print in exponent form like JS (`1e+21`); output written directly to fd 1 in Python (`os.write(1, …)`) or
     in a C++ global-variable constructor still leaks into stdout.
 
@@ -93,8 +93,7 @@ Workflow `GradeAssignment(assignmentId)`:
    (timeout → `timeout`, and grading continues without 1.1 data for that language). When `done`, `similarity_results` are saved in the same step.
 3. Reading results: AI grading looks up a submission's result in the `done` scans of the same `batch_id`; the gradebook uses the latest scan run
    (all scans of the same batch); `GET /assignments/:id/grading` summarizes the scans: status = the worst (failed > timeout > processing > done),
-   requestedAt = earliest, completedAt = latest (null if any scan is unfinished). The experiment dataset uses the latest `done` scan
-   per (assignment, language).
+   requestedAt = earliest, completedAt = latest (null if any scan is unfinished).
 4. For each submission: `step: ai-grade:<submissionId>` → AI Harness (section 5) → save `grading_runs` + `grades`.
    - A submission **flagged** by the rules in Settings (section 8.2) → `grades.review_status = pending_review`, with `viva_questions`.
    - Otherwise → `review_status = auto`.
@@ -148,19 +147,18 @@ similarity_results id, scan_id, submission_id, max_similarity, matched_with_subm
 
 grading_runs     id, submission_id, plan('A'|'B'|'C'), prompt_version('v1'|'v2'|'v3'),
                  model, attempts, self_check_log(jsonb), output(jsonb),
-                 total_score, prompt_tokens, completion_tokens, latency_ms,
-                 experiment_run_id(nullable), created_at
+                 total_score, prompt_tokens, completion_tokens, latency_ms, created_at
 
 grades           submission_id(PK), grading_run_id, total_score,
                  review_status('auto'|'pending_review'|'approved'|'overridden'),
                  teacher_score(nullable), teacher_note, updated_at
-
--- for experiments (after the demo)
-ground_truth_scores  submission_id, criterion_id, points
-experiment_runs      id, plan, prompt_version, repeat_index, started_at
 ```
 
-`grading_runs` stores **every** grading run (including experiments); `grades` points to the official run.
+`grading_runs` stores **every** grading run (including regrades); `grades` points to the official run.
+
+**Rubric levels** (`rubric_criteria.levels`, jsonb `[{ points, description }]`, sorted by points): optional descriptions
+of what each score of a criterion means (e.g. `1 → "Sai hầu hết test"`, `4 → "Đúng mọi test"`). They are **display only**:
+shown to students and teachers next to the rubric and passed to the AI as guidance. Scores stay free numbers per criterion.
 
 ## 5. AI Harness
 
@@ -193,14 +191,15 @@ experiment_runs      id, plan, prompt_version, repeat_index, started_at
 4. If 1.1 raised a flag: 2–3 questions, each `target_lines` inside `matched_lines`.
 5. On violation, send the list of errors back to the model and regrade, at most 3 times. Still wrong → `grades.review_status = pending_review`.
 
-### 5.4 Three experiment plans
+### 5.4 Prompt versions / plans
 | Plan | Prompt | Input | Tools | Self-check |
 |---|---|---|---|---|
 | A | v1 | statement + code | none | no |
 | B | v2 | statement + code + sandbox results + metrics (inlined in the prompt) | none | no |
 | C | v3 | statement + code + rubric | yes (3 tools) | yes |
 
-Prompts are stored in `prompts/v1.md`, `v2.md`, `v3.md` (versioned in git).
+Prompts are stored in `apps/api/src/ai/prompts/v1.md`, `v2.md`, `v3.md` (versioned in git). Official grading uses
+Settings → *Default prompt version* (default `v3` = plan C).
 
 ## 6. Static metrics (lightweight, run in the Worker)
 - `loc`, `sloc`, `comment_lines`, `function_count`, `longest_function_lines`.
@@ -240,7 +239,6 @@ All configuration is read from the `settings` table (short cache in the Worker),
 | Base URL | `https://api.openai.com/v1` | Can be changed to another OpenAI-compatible endpoint |
 | API key | — | Encrypted at rest |
 | Grading model | pick from the list | The **Test connection** button calls `GET /models` to load the list and verify the key |
-| Experiment model | = grading model | Allows a different model when running A/B/C |
 | Temperature | `0` | |
 | Max retries self-check | `3` | |
 | Default prompt version | `v3` | |
@@ -285,11 +283,9 @@ code-arena/
 │   └── web/          # React + Vite + Monaco
 ├── packages/
 │   └── shared/       # Shared Zod schemas and types
-├── prompts/          # v1.md, v2.md, v3.md
-├── experiments/      # 20–30 sample submissions + ground truth, scripts to run A/B/C
 └── docs/
 ```
 
 ## 11. Open items / risks
 - Re-check the free-tier limits (Workers, Workflows, Neon, onlinecompiler.io) when coding starts.
-- Default model: choose it in Settings after Test connection (a small model during development, a strong model for experiments).
+- Default model: choose it in Settings after Test connection (a small model during development, a strong model in production).

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CodeMetrics } from "./assignments";
+import type { CodeMetrics, RubricLevel } from "./assignments";
 import { studentRefSchema, submissionStatusSchema, verdictSchema, type Verdict } from "./common";
 import { riskLevelSchema, type SettingsValues } from "./settings";
 import type { FunctionSignature } from "./signature";
@@ -191,7 +191,7 @@ export type GradingContext = {
     /** Function signature students must write ("write a function" assignments); null/absent = legacy stdin/stdout assignment. */
     signature?: FunctionSignature | null;
   };
-  rubric: { key: string; name: string; description: string; maxPoints: number }[];
+  rubric: { key: string; name: string; description: string; maxPoints: number; levels?: RubricLevel[] }[];
   submission: { id: string; sourceCode: string };
   tests: {
     passed: number;

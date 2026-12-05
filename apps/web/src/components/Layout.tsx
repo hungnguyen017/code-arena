@@ -1,4 +1,4 @@
-import { FlaskConical, LogOut, Settings, SquareCode } from "lucide-react";
+import { LogOut, Settings, SquareCode } from "lucide-react";
 import { Link, NavLink, Navigate, Outlet } from "react-router";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,6 @@ export function Layout() {
             <NavItem to="/" end>
               Bài tập
             </NavItem>
-            {isTeacher && <NavItem to="/experiments"><FlaskConical />Thực nghiệm</NavItem>}
             {isTeacher && <NavItem to="/settings">Cài đặt</NavItem>}
           </nav>
           <div className="ml-auto">

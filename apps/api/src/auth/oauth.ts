@@ -1,9 +1,6 @@
 import { Google, decodeIdToken, generateCodeVerifier, generateState } from "arctic";
-import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { oauthAccounts, users } from "../db/schema";
-import { getSettings } from "../lib/settings";
 import { meSchema } from "@code-arena/shared";
 import { okSchema, redirects, returns } from "../lib/validate";
 import type { AppEnv } from "../types";
@@ -77,6 +74,9 @@ authRoutes.get("/google/callback", redirects({ summary: "Google OAuth callback" 
   deleteCookie(c, VERIFIER_COOKIE, { path: "/" });
 
   const fail = (reason: string) => c.redirect(`/login?error=${encodeURIComponent(reason)}`);
+  // Google redirects back with ?error=access_denied when the user cancels the consent screen.
+  const providerError = c.req.query("error");
+  if (providerError) return fail(providerError === "access_denied" ? "access_denied" : "oauth_failed");
   if (!code || !state || !verifier || state !== storedState) return fail("invalid_state");
 
   let profile: Profile;
@@ -88,42 +88,7 @@ authRoutes.get("/google/callback", redirects({ summary: "Google OAuth callback" 
     return fail(err instanceof Error && err.message === "no_verified_email" ? "no_verified_email" : "oauth_failed");
   }
 
-  const db = c.var.db;
-  const { teacherEmails } = await getSettings(db, c.env, "accounts");
-  const bootstrap = c.env.BOOTSTRAP_TEACHER_EMAIL?.toLowerCase();
-  const isTeacher = teacherEmails.some((e) => e.toLowerCase() === profile.email) || (!!bootstrap && bootstrap === profile.email);
-
-  const userId = await db.transaction(async (tx) => {
-    const linked = await tx
-      .select({ userId: oauthAccounts.userId })
-      .from(oauthAccounts)
-      .where(and(eq(oauthAccounts.provider, PROVIDER), eq(oauthAccounts.providerUserId, profile.providerUserId)))
-      .limit(1);
-
-    let id = linked[0]?.userId;
-    if (!id) {
-      // Match by verified Google email: same email -> same account.
-      const existing = await tx.select({ id: users.id }).from(users).where(eq(users.email, profile.email)).limit(1);
-      id =
-        existing[0]?.id ??
-        (
-          await tx
-            .insert(users)
-            .values({
-              email: profile.email,
-              name: profile.name,
-              avatarUrl: profile.avatarUrl,
-              role: isTeacher ? "teacher" : "student",
-            })
-            .returning({ id: users.id })
-        )[0]!.id;
-      await tx.insert(oauthAccounts).values({ provider: PROVIDER, providerUserId: profile.providerUserId, userId: id });
-    }
-    // Email added to the instructor list after signup: promote the role at next login.
-    if (isTeacher) await tx.update(users).set({ role: "teacher" }).where(eq(users.id, id));
-    return id;
-  });
-
+  const userId = await c.var.services.auth.signIn({ provider: PROVIDER, ...profile });
   await createSession(c, userId);
   return c.redirect("/");
 });

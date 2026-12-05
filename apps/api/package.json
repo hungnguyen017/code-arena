@@ -9,7 +9,9 @@
     "typecheck": "tsc -p .",
     "cf-typegen": "wrangler types",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@code-arena/shared": "*",
@@ -24,6 +26,7 @@
   "devDependencies": {
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
   }
 }

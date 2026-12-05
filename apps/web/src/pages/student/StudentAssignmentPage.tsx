@@ -207,6 +207,11 @@ export function StudentAssignmentPage() {
                       <span>
                         <b>{c.name}</b>
                         {c.description && <span className="block text-muted-foreground">{c.description}</span>}
+                        {c.levels.length > 0 && (
+                          <ul className="mt-1 list-none pl-0 text-xs text-muted-foreground">
+                            {c.levels.map((l) => <li key={l.points}>{l.points}đ — {l.description}</li>)}
+                          </ul>
+                        )}
                       </span>
                       <Badge variant="secondary" className="h-fit whitespace-nowrap">{c.maxPoints} điểm</Badge>
                     </li>
