@@ -1,0 +1,18 @@
+/* Locked (teacher) lines in a CodeEditor with lockedRegions. */
+.ca-locked-line {
+  background: rgba(100, 116, 139, 0.13);
+}
+.ca-locked-gutter {
+  background: rgba(100, 116, 139, 0.45);
+  width: 3px !important;
+  margin-left: 4px;
+}
+/* Student lines in a read-only view (SubmissionPage). */
+.ca-student-line {
+  background: rgba(59, 130, 246, 0.08);
+}
+.ca-student-gutter {
+  background: rgba(59, 130, 246, 0.55);
+  width: 3px !important;
+  margin-left: 4px;
+}

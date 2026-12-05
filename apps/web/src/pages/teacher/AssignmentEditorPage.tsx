@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
-import { RUBRIC_TOTAL, assignmentInputSchema, type AssignmentDetail, type FunctionSignature, type Language } from "@code-arena/shared";
+import { RUBRIC_TOTAL, assignmentInputSchema, type AssignmentDetail, type FunctionSignature, type Language, type StarterCode } from "@code-arena/shared";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError, errorMessage } from "../../lib/api";
 import { DEFAULT_SIGNATURE, SignatureEditor } from "../../components/signature/SignatureEditor";
 import { TestCaseEditor, splitInput, testInput, type TestRow } from "../../components/signature/TestCaseEditor";
+import { StarterCodeEditor, starterIssues } from "../../components/teacher/StarterCodeEditor";
 import { createAssignment, getAssignment, updateAssignment } from "../../lib/teacherApi";
 
 type LevelRow = { key: number; points: string; description: string };
@@ -84,6 +85,7 @@ export function AssignmentEditorPage() {
   const [signature, setSignature] = useState<FunctionSignature>(DEFAULT_SIGNATURE);
   const [tests, setTests] = useState<TestRow[]>(() => [newTest()]);
   const [rubric, setRubric] = useState<CritRow[]>(defaultRubric);
+  const [starterCode, setStarterCode] = useState<StarterCode>({});
   const [issues, setIssues] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -97,6 +99,7 @@ export function AssignmentEditorPage() {
         setDeadline(toLocalInput(a.deadlineAt));
         const sig = a.signature ?? DEFAULT_SIGNATURE;
         setSignature(sig);
+        setStarterCode(a.starterCode ?? {});
         setTests(a.testCases.map((t) => ({
           key: seq++, id: t.id, ...splitInput(t.input), expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note ?? "",
         })));
@@ -122,6 +125,10 @@ export function AssignmentEditorPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    const starter: StarterCode = {};
+    for (const l of languages) if (starterCode[l] !== undefined) starter[l] = starterCode[l];
+    const sIssues = starterIssues(languages, starter);
+    if (sIssues.length) { setIssues(sIssues); return; }
     const parsed = assignmentInputSchema.safeParse({
       code: code.trim(),
       title: title.trim(),
@@ -132,6 +139,7 @@ export function AssignmentEditorPage() {
       memoryLimitMb: Number(memoryLimitMb),
       deadlineAt: toIsoOffset(deadline),
       signature,
+      starterCode: starter,
       testCases: tests.map((t) => ({
         ...(t.id ? { id: t.id } : {}),
         input: testInput(t, signature.params.length), expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note.trim() || null,
@@ -251,6 +259,8 @@ export function AssignmentEditorPage() {
       </Card>
 
       <SignatureEditor value={signature} languages={languages} onChange={setSignature} />
+
+      <StarterCodeEditor signature={signature} languages={languages} value={starterCode} onChange={setStarterCode} />
 
       <Card>
         <CardHeader>

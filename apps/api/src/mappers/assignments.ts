@@ -3,8 +3,10 @@ import type {
   AssignmentInput,
   AssignmentSummary,
   FunctionSignature,
+  Language,
   RubricCriterion,
   RubricLevel,
+  StarterCode,
   TestCase,
 } from "@code-arena/shared";
 import type { AssignmentRow, AssignmentValues, RubricRow, RubricValues, SubmissionRow, TestCaseRow, TestCaseValues } from "../repositories";
@@ -39,6 +41,16 @@ export const toGradingRubric = (r: RubricRow) => ({
 });
 export type GradingRubric = ReturnType<typeof toGradingRubric>[];
 
+/** Keeps templates only for the assignment's languages, with LF line endings. */
+export function normalizeStarterCode(starter: StarterCode | undefined, languages: Language[]): StarterCode {
+  const out: StarterCode = {};
+  for (const lang of languages) {
+    const t = starter?.[lang];
+    if (t !== undefined && t.trim() !== "") out[lang] = t.replace(/\r\n?/g, "\n");
+  }
+  return out;
+}
+
 /** Teachers see every test case and the reference solution; students only sample tests. */
 export function toAssignmentDetail(a: AssignmentRow, tests: TestCaseRow[], rubric: RubricRow[], teacher: boolean): AssignmentDetail {
   const visible = teacher ? tests : tests.filter((t) => t.isSample);
@@ -58,6 +70,8 @@ export function toAssignmentDetail(a: AssignmentRow, tests: TestCaseRow[], rubri
     testCases: visible.map(toTestCase),
     hiddenTestCount: tests.filter((t) => !t.isSample).length,
     rubric: rubric.map(toRubricCriterion),
+    // Students need the template too (editor starts from it).
+    starterCode: (a.starterCode as StarterCode | null) ?? {},
   };
 }
 
@@ -89,6 +103,7 @@ export function toAssignmentValues(input: AssignmentInput): Omit<AssignmentValue
     // Keep the teacher's order (first language = editor default). Starter code is always templateFor(signature, language).
     languages: input.languages,
     signature: input.signature,
+    starterCode: normalizeStarterCode(input.starterCode, input.languages),
     referenceSolution: input.referenceSolution,
     timeLimitMs: input.timeLimitMs,
     memoryLimitMb: input.memoryLimitMb,
