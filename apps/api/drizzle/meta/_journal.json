@@ -57,6 +57,13 @@
       "when": 1796492296386,
       "tag": "0007_rubric_levels_drop_experiments",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796494264747,
+      "tag": "0008_starter_code_regions",
+      "breakpoints": true
     }
   ]
 }
