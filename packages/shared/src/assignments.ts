@@ -104,6 +104,8 @@ export type AssignmentSummary = {
   submissionCount: number;
   /** Chỉ SV: trạng thái bài nộp mới nhất của mình. */
   myLatest: { id: string; status: SubmissionStatus; verdict: Verdict | null } | null;
+  /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+  isDataset: boolean;
 };
 
 /** GV thấy đủ; SV: referenceSolution = null, testCases chỉ gồm test mẫu. */
@@ -122,6 +124,8 @@ export type AssignmentDetail = {
   testCases: TestCase[];
   hiddenTestCount: number;
   rubric: RubricCriterion[];
+  /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+  isDataset: boolean;
 };
 
 export type TestRunView = {

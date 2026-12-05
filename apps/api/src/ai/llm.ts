@@ -39,10 +39,61 @@ export class LlmError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** 429: thời gian nên chờ (ms) theo header/body, nếu server cho biết. */
+    readonly retryAfterMs?: number,
+    /** 429 do giới hạn theo ngày (vd OpenRouter "free-models-per-day"). */
+    readonly dailyLimit?: boolean,
   ) {
     super(message);
     this.name = "LlmError";
   }
+}
+
+/**
+ * Đọc thời gian chờ từ phản hồi 429:
+ *  - header Retry-After (giây hoặc HTTP-date);
+ *  - header X-RateLimit-Reset (OpenRouter: epoch ms; chấp nhận cả epoch giây hoặc số giây còn lại);
+ *  - body OpenRouter `{"error":{"message":"Rate limit exceeded: free-models-per-day…","metadata":{"headers":{"X-RateLimit-Reset":"…"}}}}`.
+ * Trả `retryAfterMs` (≥ 0) nếu xác định được, `dailyLimit` nếu thông điệp cho biết giới hạn theo ngày.
+ */
+export function parseRateLimit(
+  headers: { get(name: string): string | null } | null,
+  body: string,
+  now = Date.now(),
+): { retryAfterMs?: number; dailyLimit: boolean } {
+  const fromReset = (v: string | null | undefined): number | undefined => {
+    if (v === null || v === undefined || String(v).trim() === "") return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return undefined;
+    if (n > 1e12) return Math.max(0, n - now); // epoch ms
+    if (n > 1e9) return Math.max(0, n * 1000 - now); // epoch giây
+    return Math.max(0, n * 1000); // số giây còn lại
+  };
+  const fromRetryAfter = (v: string | null | undefined): number | undefined => {
+    if (!v) return undefined;
+    const n = Number(v);
+    if (Number.isFinite(n)) return Math.max(0, n * 1000);
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? undefined : Math.max(0, t - now);
+  };
+
+  let retryAfterMs = fromRetryAfter(headers?.get("retry-after")) ?? fromReset(headers?.get("x-ratelimit-reset"));
+  let message = body;
+  try {
+    const j = JSON.parse(body) as {
+      error?: { message?: string; metadata?: { headers?: Record<string, string>; raw?: string } };
+    };
+    if (j.error?.message) message = `${j.error.message} ${j.error.metadata?.raw ?? ""}`;
+    const h = j.error?.metadata?.headers;
+    if (retryAfterMs === undefined && h) {
+      const get = (k: string) => Object.entries(h).find(([name]) => name.toLowerCase() === k)?.[1];
+      retryAfterMs = fromRetryAfter(get("retry-after")) ?? fromReset(get("x-ratelimit-reset"));
+    }
+  } catch {
+    // body không phải JSON
+  }
+  const dailyLimit = /per[-_ ]?day|daily/i.test(message);
+  return { retryAfterMs, dailyLimit };
 }
 
 export type LlmClientOptions = { timeoutMs: number; retryBackoffMs: number; transientRetries: number };
@@ -98,6 +149,7 @@ export class LlmClient {
       const timer = setTimeout(() => ctrl.abort(), this.opts.timeoutMs);
       let status = 0;
       let text = "";
+      let headers: Headers | null = null;
       try {
         this.httpCalls++;
         const res = await fetch(url, {
@@ -107,6 +159,7 @@ export class LlmClient {
           signal: ctrl.signal,
         });
         status = res.status;
+        headers = res.headers;
         text = await res.text();
       } catch (e) {
         if (ctrl.signal.aborted) throw new LlmError(`LLM timeout sau ${Math.round(this.opts.timeoutMs / 1000)} s`);
@@ -135,7 +188,17 @@ export class LlmClient {
           continue;
         }
       }
-      if ((status === 429 || status >= 500) && transient < this.opts.transientRetries) {
+      if (status === 429) {
+        const rl = parseRateLimit(headers, text);
+        // Giới hạn theo ngày / phải chờ lâu: thử lại ngay là vô ích → báo cho nơi gọi tự tạm dừng.
+        const longWait = rl.dailyLimit || (rl.retryAfterMs !== undefined && rl.retryAfterMs > 30_000);
+        if (!longWait && transient < this.opts.transientRetries) {
+          await sleep(Math.max(this.opts.retryBackoffMs * 2 ** transient++, rl.retryAfterMs ?? 0));
+          continue;
+        }
+        throw new LlmError(`LLM HTTP 429: ${text.slice(0, 500)}`, 429, rl.retryAfterMs, rl.dailyLimit);
+      }
+      if (status >= 500 && transient < this.opts.transientRetries) {
         await sleep(this.opts.retryBackoffMs * 2 ** transient++);
         continue;
       }

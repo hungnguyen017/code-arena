@@ -37,8 +37,10 @@ gradingRoutes.post("/assignments/:id/grade", async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
-  const a = await db.query.assignments.findFirst({ where: eq(assignments.id, id), columns: { id: true } });
+  const a = await db.query.assignments.findFirst({ where: eq(assignments.id, id), columns: { id: true, isDataset: true } });
   if (!a) return c.json({ error: "not_found" }, 404);
+  // Bộ dữ liệu thực nghiệm: chỉ chấm qua /api/experiments (không ghi bảng grades).
+  if (a.isDataset) return c.json({ error: "dataset_assignment" }, 400);
   const r = await startGrading(db, c.env, id, "any");
   if (r.ok) return c.json({ instanceId: r.instanceId }, 202);
   if (r.reason === "already_grading") return c.json({ error: "already_grading" }, 409);

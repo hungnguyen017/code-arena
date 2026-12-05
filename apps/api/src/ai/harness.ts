@@ -1,15 +1,34 @@
 import type { GradingContext, GradingOutput } from "@code-arena/shared";
-import { type ChatMessage, LlmClient } from "./llm";
+import { type ChatMessage, LlmClient, LlmError } from "./llm";
 import { SYSTEM_PROMPTS, buildRetryMessage, buildUserMessage } from "./prompts";
 import { GRADING_SCHEMA_NAME, buildGradingJsonSchema, parseGradingOutput } from "./schema";
-import { checkGradingOutput } from "./selfcheck";
+import { checkGradingOutputDetailed, type SelfCheckIssue } from "./selfcheck";
 import { TOOL_NAMES, TOOL_SPECS, executeTool } from "./tools";
 import type { GradeOptions, GradeResult } from "./types";
 
 const DEFAULTS = { timeoutMs: 90_000, retryBackoffMs: 1_500, maxToolRounds: 6, maxCompletionTokens: 6_000 };
 const TRANSIENT_RETRIES = 2;
 
-class HarnessError extends Error {}
+class HarnessError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "config" | "other" = "other",
+  ) {
+    super(message);
+  }
+}
+
+/** Phân loại lỗi gọi LLM: 429 → rate_limit; 401/403 → auth; 402/404 (hết credit, model không tồn tại) → config. */
+function classify(e: unknown): Pick<GradeResult, "errorKind" | "retryAfterMs" | "dailyLimit"> {
+  if (e instanceof LlmError) {
+    if (e.status === 429) return { errorKind: "rate_limit", retryAfterMs: e.retryAfterMs, dailyLimit: e.dailyLimit };
+    if (e.status === 401 || e.status === 403) return { errorKind: "auth" };
+    if (e.status === 402 || e.status === 404) return { errorKind: "config" };
+    return { errorKind: "other" };
+  }
+  if (e instanceof HarnessError) return { errorKind: e.kind };
+  return { errorKind: "other" };
+}
 
 type Run = {
   ctx: GradingContext;
@@ -45,8 +64,8 @@ export async function runHarness(ctx: GradingContext, options: GradeOptions): Pr
       maxToolRounds: options.maxToolRounds ?? DEFAULTS.maxToolRounds,
       maxCompletionTokens: options.maxCompletionTokens ?? DEFAULTS.maxCompletionTokens,
     };
-    if (!ctx.rubric.length) throw new HarnessError("Rubric trống — không thể chấm.");
-    if (!opts.llm.baseUrl || !opts.llm.model) throw new HarnessError("Chưa cấu hình LLM (base URL / model).");
+    if (!ctx.rubric.length) throw new HarnessError("Rubric trống — không thể chấm.", "config");
+    if (!opts.llm.baseUrl || !opts.llm.model) throw new HarnessError("Chưa cấu hình LLM (base URL / model).", "config");
     client = new LlmClient(opts.llm, {
       timeoutMs: opts.timeoutMs,
       retryBackoffMs: opts.retryBackoffMs,
@@ -63,6 +82,10 @@ export async function runHarness(ctx: GradingContext, options: GradeOptions): Pr
     else await runSingleShot(run);
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
+    const k = classify(e);
+    result.errorKind = k.errorKind;
+    if (k.retryAfterMs !== undefined) result.retryAfterMs = k.retryAfterMs;
+    if (k.dailyLimit) result.dailyLimit = true;
   } finally {
     if (client) {
       result.promptTokens = client.promptTokens;
@@ -102,11 +125,12 @@ async function runSingleShot(run: Run): Promise<void> {
   const content = finalContent(res);
   const parsed = parseGradingOutput(content);
   if (!parsed.ok) {
-    result.selfCheckLog.push({ attempt: 1, errors: [parsed.error] });
+    result.selfCheckLog.push({ attempt: 1, errors: [parsed.error], codes: ["schema"] });
     throw new HarnessError(`Output AI không hợp lệ: ${parsed.error}`);
   }
-  const errors = checkGradingOutput(run.ctx, parsed.output, { plagiarism: false });
-  result.selfCheckLog.push({ attempt: 1, errors });
+  const issues = checkGradingOutputDetailed(run.ctx, parsed.output, { plagiarism: false });
+  const errors = issues.map((i) => i.message);
+  result.selfCheckLog.push({ attempt: 1, errors, codes: issues.map((i) => i.code) });
   result.output = parsed.output;
   if (errors.length) {
     result.selfCheckFailed = true;
@@ -137,17 +161,22 @@ async function runPlanC(run: Run): Promise<void> {
     messages.push({ role: "assistant", content });
 
     const parsed = parseGradingOutput(content);
-    let errors: string[];
+    let issues: SelfCheckIssue[];
     if (parsed.ok) {
       result.output = parsed.output;
-      errors = checkGradingOutput(ctx, parsed.output);
+      issues = checkGradingOutputDetailed(ctx, parsed.output);
     } else {
-      errors = [`Output không hợp lệ: ${parsed.error}`];
+      issues = [{ code: "schema", message: `Output không hợp lệ: ${parsed.error}` }];
     }
     const missing = TOOL_NAMES.filter((t) => !called.has(t));
-    if (missing.length) errors.push(`Chưa gọi tool ${missing.join(", ")} trước khi kết luận; phải đọc dữ liệu thật rồi mới chấm.`);
+    if (missing.length)
+      issues.push({
+        code: "tools",
+        message: `Chưa gọi tool ${missing.join(", ")} trước khi kết luận; phải đọc dữ liệu thật rồi mới chấm.`,
+      });
+    const errors = issues.map((i) => i.message);
 
-    result.selfCheckLog.push({ attempt, errors });
+    result.selfCheckLog.push({ attempt, errors, codes: issues.map((i) => i.code) });
     lastErrors = errors;
     if (!errors.length) {
       result.selfCheckFailed = false;

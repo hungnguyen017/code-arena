@@ -1,17 +1,24 @@
 import { PLAN_BY_PROMPT, type SimilarityScanRequest } from "@code-arena/shared";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { gradeSubmission, type GradeResult } from "../ai";
 import { createDb, type Db } from "../db/client";
-import { assignments, similarityScans, submissions } from "../db/schema";
+import { assignments, datasetItems, similarityScans, submissions } from "../db/schema";
 import { buildGradingContext, GradingContextError } from "../grading/context";
 import { recordGrading, saveSimilarityResults } from "../grading/persist";
 import { latestJudgedSubmissions } from "../grading/queries";
 import { getSettings } from "../lib/settings";
 import { createSimilarityClient, SimilarityError } from "../similarity";
 
-export type GradeParams = { assignmentId: string };
+export type GradeParams = {
+  assignmentId: string;
+  /**
+   * Chỉ quét Nhóm 1.1 (dùng cho bộ dữ liệu thực nghiệm): không chấm AI, không ghi grades,
+   * không đổi grading_status của bài tập.
+   */
+  scanOnly?: boolean;
+};
 
 /** Giới hạn số lần poll để tổng số step của một instance không vượt giới hạn Workflows. */
 const MAX_POLLS = 300;
@@ -43,9 +50,11 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
 
   override async run(event: Readonly<WorkflowEvent<GradeParams>>, step: WorkflowStep) {
     const { assignmentId } = event.payload;
+    const scanOnly = event.payload.scanOnly === true;
     try {
-      return await this.grade(assignmentId, step);
+      return await this.grade(assignmentId, step, scanOnly);
     } catch (err) {
+      if (scanOnly) throw err;
       // Lỗi không mong đợi (DB…): không để bài tập kẹt ở 'grading' — GV có thể bấm chấm lại.
       console.error(`grade ${assignmentId}: failed`, errMsg(err));
       await step.do("abort", async () => this.setStatus(assignmentId, "graded"));
@@ -53,19 +62,31 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
     }
   }
 
-  private async grade(assignmentId: string, step: WorkflowStep) {
+  private async grade(assignmentId: string, step: WorkflowStep, scanOnly: boolean) {
     const start = await step.do("start", async () =>
       this.withDb(async (db) => {
         const a = await db.query.assignments.findFirst({ where: eq(assignments.id, assignmentId), columns: { id: true } });
         if (!a) return null;
-        await db.update(assignments).set({ gradingStatus: "grading" }).where(eq(assignments.id, assignmentId));
+        if (!scanOnly) await db.update(assignments).set({ gradingStatus: "grading" }).where(eq(assignments.id, assignmentId));
         const subs = await latestJudgedSubmissions(db, assignmentId);
+        if (scanOnly) {
+          // Bộ dữ liệu: quét cả các bài trong dataset_items (có thể không phải bài mới nhất của SV giả lập).
+          const items = await db
+            .select({ id: submissions.id })
+            .from(datasetItems)
+            .innerJoin(submissions, eq(submissions.id, datasetItems.submissionId))
+            .where(and(eq(submissions.assignmentId, assignmentId), eq(submissions.status, "judged")));
+          const ids = [...new Set([...subs.map((s) => s.id), ...items.map((s) => s.id)])];
+          const sim = await getSettings(db, this.env, "similarity");
+          return { submissionIds: ids, pollIntervalSec: sim.pollIntervalSec, timeoutMin: sim.timeoutMin };
+        }
         const sim = await getSettings(db, this.env, "similarity");
         return { submissionIds: subs.map((s) => s.id), pollIntervalSec: sim.pollIntervalSec, timeoutMin: sim.timeoutMin };
       }),
     );
     if (!start) return { ok: false, reason: "assignment_not_found" };
     if (start.submissionIds.length === 0) {
+      if (scanOnly) return { ok: true, scanOnly: true, similarity: false, total: 0 };
       await step.do("finish", async () => this.setStatus(assignmentId, "graded"));
       return { ok: true, graded: 0, total: 0 };
     }
@@ -125,6 +146,8 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
         );
       }
     }
+
+    if (scanOnly) return { ok: true, scanOnly: true, similarity: similarityScanId !== null, total: start.submissionIds.length };
 
     // ---------- AI chấm từng bài ----------
     let graded = 0;

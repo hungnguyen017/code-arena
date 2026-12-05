@@ -1,4 +1,5 @@
 import type { GradingContext, GradingOutput, GradingPlan, PromptVersion } from "@code-arena/shared";
+import type { SelfCheckCode } from "./selfcheck";
 
 export type LlmConfig = { baseUrl: string; apiKey: string; model: string; temperature: number };
 
@@ -18,7 +19,15 @@ export type GradeOptions = {
   maxCompletionTokens?: number;
 };
 
-export type SelfCheckEntry = { attempt: number; errors: string[] };
+export type SelfCheckEntry = {
+  attempt: number;
+  errors: string[];
+  /** Mã lỗi song song với `errors` (cùng thứ tự) — xem SelfCheckCode. */
+  codes?: SelfCheckCode[];
+};
+
+/** Phân loại lỗi để nơi gọi (vd workflow thực nghiệm) quyết định tạm dừng/dừng/bỏ qua. */
+export type GradeErrorKind = "rate_limit" | "auth" | "config" | "other";
 
 export type GradeResult = {
   /**
@@ -40,6 +49,12 @@ export type GradeResult = {
   toolCalls?: string[];
   /** Số HTTP call tới LLM (kể cả retry). */
   llmCalls?: number;
+  /** Chỉ khi error do gọi LLM/cấu hình (không đặt cho vi phạm self-check). */
+  errorKind?: GradeErrorKind;
+  /** Khi errorKind = "rate_limit": thời gian nên chờ (ms) theo header Retry-After / X-RateLimit-Reset, nếu có. */
+  retryAfterMs?: number;
+  /** Khi errorKind = "rate_limit": giới hạn theo ngày (vd OpenRouter free-models-per-day). */
+  dailyLimit?: boolean;
 };
 
 export type { GradingContext };

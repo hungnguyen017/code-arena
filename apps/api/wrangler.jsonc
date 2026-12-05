@@ -30,6 +30,12 @@
       "name": "grade-assignment",
       "binding": "GRADE_WORKFLOW",
       "class_name": "GradeAssignmentWorkflow"
+    },
+    // Thực nghiệm A/B/C (src/workflows/experiment.ts): chấm lặp, tự tạm dừng khi hết lượt gọi LLM.
+    {
+      "name": "run-experiment",
+      "binding": "EXPERIMENT_WORKFLOW",
+      "class_name": "ExperimentWorkflow"
     }
   ],
   // Mỗi 5 phút: bài tập đã hết hạn nộp mà chưa chấm → tự khởi chạy grade-assignment.

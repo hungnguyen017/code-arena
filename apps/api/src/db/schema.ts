@@ -81,6 +81,8 @@ export const assignments = pgTable("assignments", {
   memoryLimitMb: integer("memory_limit_mb").notNull().default(256),
   deadlineAt: timestamp("deadline_at", { withTimezone: true }),
   gradingStatus: gradingStatusEnum("grading_status").notNull().default("open"),
+  /** Bài tập thuộc bộ dữ liệu thực nghiệm: ẩn với SV, không chấm chính thức. */
+  isDataset: boolean("is_dataset").notNull().default(false),
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),
@@ -216,8 +218,37 @@ export const mockSimilarityScans = pgTable("mock_similarity_scans", {
 
 // ---------- Chấm điểm ----------
 
+/** Metadata của bài nộp trong bộ dữ liệu thực nghiệm. Điểm chuẩn ở ground_truth_scores. */
+export const datasetItems = pgTable("dataset_items", {
+  submissionId: uuid("submission_id")
+    .primaryKey()
+    .references(() => submissions.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  category: text("category"),
+  inConsistencySet: boolean("in_consistency_set").notNull().default(false),
+});
+
+/** Một lượt thực nghiệm (nhiều phương án × lần lặp × bài). */
+export const experiments = pgTable("experiments", {
+  id: id(),
+  name: text("name").notNull(),
+  kind: text("kind").notNull(), // accuracy | consistency
+  plans: jsonb("plans").notNull(), // ["A","B","C"]
+  repeats: integer("repeats").notNull().default(1),
+  model: text("model").notNull(),
+  submissionIds: jsonb("submission_ids").notNull(), // uuid[] đã chốt lúc tạo
+  status: text("status").notNull().default("queued"), // ExperimentStatus
+  plannedRuns: integer("planned_runs").notNull(),
+  resumeAt: timestamp("resume_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
 export const experimentRuns = pgTable("experiment_runs", {
   id: id(),
+  experimentId: uuid("experiment_id").references(() => experiments.id, { onDelete: "cascade" }),
   plan: planEnum("plan").notNull(),
   promptVersion: text("prompt_version").notNull(),
   repeatIndex: integer("repeat_index").notNull().default(0),

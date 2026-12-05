@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Plus } from "lucide-react";
 import type { AssignmentSummary } from "@code-arena/shared";
+import { Badge } from "@/components/ui/badge";
 import { GradingBadge } from "@/components/teacher/GradingBadge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
+import { isDatasetAssignment } from "../../lib/experimentsApi";
 import { LANGUAGE_LABEL, formatDateTime, listAssignments } from "../../lib/teacherApi";
 
 export function TeacherAssignmentsPage() {
@@ -70,6 +72,7 @@ export function TeacherAssignmentsPage() {
                     <Button asChild variant="link" className="h-auto p-0">
                       <Link to={`/assignments/${a.id}`}>{a.title}</Link>
                     </Button>
+                    {isDatasetAssignment(a) && <Badge variant="secondary" className="ml-2">Dữ liệu thực nghiệm</Badge>}
                   </TableCell>
                   <TableCell>{LANGUAGE_LABEL[a.language]}</TableCell>
                   <TableCell>{formatDateTime(a.deadlineAt)}</TableCell>
