@@ -67,6 +67,9 @@ redirected to stderr). Test case: input = JSON array of arguments (`[1, 2]`, `[[
 
 - **Languages**: each assignment allows a set of languages (`languages`, e.g. C++ and Python); students pick a language in the editor, the starter code
   is generated from the signature (`templateFor(signature, language)`), and each submission stores its own language.
+- **Upload**: besides typing in the editor, students can upload or drag-and-drop one source file (`.py`, `.cpp`/`.cc`/`.cxx`);
+  the language is detected from the extension (must be allowed by the assignment), the file is loaded into the editor (≤ 100 000 chars),
+  then "Chạy thử" / "Nộp bài" work as usual.
 - **Statement** only describes the problem + constraints, with no code / signature; examples are shown from the sample tests, LeetCode style
   (`Input: a = 1, b = 2`, `Output: 3`).
 
