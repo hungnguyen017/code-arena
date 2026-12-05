@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { GradeView } from "./grading";
+import { functionSignatureSchema, normalizeTestCase, type FunctionSignature } from "./signature";
 
 /**
  * Hợp đồng API cho bài tập, bài nộp, kết quả chạy test và chỉ số code.
@@ -16,6 +18,7 @@ export type SubmissionStatus = z.infer<typeof submissionStatusSchema>;
 
 // ---------- Input (body gửi lên) ----------
 
+/** Test case: input = mảng JSON đối số (vd `[1, 2]`), expectedOutput = giá trị JSON trả về (vd `3`). Xem signature.ts. */
 export const testCaseInputSchema = z.object({
   /** Có id = cập nhật test cũ; không có = thêm mới. Test cũ không còn trong danh sách = xoá. */
   id: z.uuid().optional(),
@@ -42,8 +45,10 @@ export const assignmentInputSchema = z
     code: z.string().min(1).max(20),
     title: z.string().min(1).max(200),
     statementMd: z.string().min(1),
-    language: languageSchema,
-    templateCode: z.string().nullable(),
+    /** Ngôn ngữ sinh viên được chọn khi làm bài (mặc định cả hai). */
+    languages: z.array(languageSchema).min(1).refine((l) => new Set(l).size === l.length, "trùng ngôn ngữ"),
+    /** Chữ ký hàm sinh viên phải viết; hệ thống tự gọi hàm với từng test. */
+    signature: functionSignatureSchema,
     referenceSolution: z.string().nullable(),
     timeLimitMs: z.int().min(100).max(30_000),
     memoryLimitMb: z.int().min(16).max(512),
@@ -59,14 +64,20 @@ export const assignmentInputSchema = z
   .refine((a) => new Set(a.rubric.map((c) => c.key)).size === a.rubric.length, {
     message: "key tiêu chí bị trùng",
     path: ["rubric"],
+  })
+  .superRefine((a, ctx) => {
+    a.testCases.forEach((t, i) => {
+      const r = normalizeTestCase(a.signature, t.input, t.expectedOutput);
+      if (!r.ok) ctx.addIssue({ code: "custom", message: `Test ${i + 1}: ${r.error}`, path: ["testCases", i] });
+    });
   });
 export type AssignmentInput = z.infer<typeof assignmentInputSchema>;
 
-export const submitInputSchema = z.object({ sourceCode: z.string().min(1).max(100_000) });
+export const submitInputSchema = z.object({ language: languageSchema, sourceCode: z.string().min(1).max(100_000) });
 export type SubmitInput = z.infer<typeof submitInputSchema>;
 
 /** "Chạy thử": chạy với test mẫu, không lưu. */
-export const runInputSchema = z.object({ sourceCode: z.string().min(1).max(100_000) });
+export const runInputSchema = z.object({ language: languageSchema, sourceCode: z.string().min(1).max(100_000) });
 export type RunInput = z.infer<typeof runInputSchema>;
 
 // ---------- Response ----------
@@ -95,7 +106,7 @@ export type AssignmentSummary = {
   id: string;
   code: string;
   title: string;
-  language: Language;
+  languages: Language[];
   deadlineAt: string | null;
   gradingStatus: GradingStatus;
   testCaseCount: number;
@@ -103,6 +114,8 @@ export type AssignmentSummary = {
   submissionCount: number;
   /** Chỉ SV: trạng thái bài nộp mới nhất của mình. */
   myLatest: { id: string; status: SubmissionStatus; verdict: Verdict | null } | null;
+  /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+  isDataset: boolean;
 };
 
 /** GV thấy đủ; SV: referenceSolution = null, testCases chỉ gồm test mẫu. */
@@ -110,9 +123,11 @@ export type AssignmentDetail = {
   id: string;
   code: string;
   title: string;
+  /** Chỉ mô tả bài toán + ràng buộc; không chứa code (ví dụ hiển thị từ test mẫu). */
   statementMd: string;
-  language: Language;
-  templateCode: string | null;
+  languages: Language[];
+  /** null = bài cũ kiểu stdin/stdout (không còn chấm được). Code khung = templateFor(signature, language). */
+  signature: FunctionSignature | null;
   referenceSolution: string | null;
   timeLimitMs: number;
   memoryLimitMb: number;
@@ -121,6 +136,8 @@ export type AssignmentDetail = {
   testCases: TestCase[];
   hiddenTestCount: number;
   rubric: RubricCriterion[];
+  /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+  isDataset: boolean;
 };
 
 export type TestRunView = {
@@ -164,6 +181,8 @@ export type SubmissionDetail = {
   errorMessage: string | null;
   tests: TestRunView[];
   metrics: CodeMetrics | null;
+  /** Điểm + nhận xét AI (null nếu chưa chấm; SV không thấy khi đang chờ GV duyệt). */
+  grade: GradeView | null;
   createdAt: string;
   judgedAt: string | null;
 };
@@ -172,6 +191,7 @@ export type SubmissionDetail = {
 export type SubmissionListItem = {
   id: string;
   student: { id: string; name: string; email: string };
+  language: Language;
   status: SubmissionStatus;
   verdict: Verdict | null;
   passed: number;

@@ -13,13 +13,37 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      // Thay bằng id thật sau khi chạy `wrangler hyperdrive create` cho Neon.
+      // Giá trị dev. Khi deploy, GitHub Actions thay bằng biến HYPERDRIVE_ID (scripts/ci/prepare-wrangler.mjs).
       "id": "00000000000000000000000000000000",
       "localConnectionString": "postgres://codearena:codearena@localhost:5433/codearena"
     }
   ],
+  // Chấm bài nộp bất đồng bộ (src/workflows/judge.ts). Instance id = submission id.
+  "workflows": [
+    {
+      "name": "judge-submission",
+      "binding": "JUDGE_WORKFLOW",
+      "class_name": "JudgeSubmissionWorkflow"
+    },
+    // Chấm cả bài tập: quét Nhóm 1.1 → AI chấm từng bài (src/workflows/grade.ts).
+    {
+      "name": "grade-assignment",
+      "binding": "GRADE_WORKFLOW",
+      "class_name": "GradeAssignmentWorkflow"
+    },
+    // Thực nghiệm A/B/C (src/workflows/experiment.ts): chấm lặp, tự tạm dừng khi hết lượt gọi LLM.
+    {
+      "name": "run-experiment",
+      "binding": "EXPERIMENT_WORKFLOW",
+      "class_name": "ExperimentWorkflow"
+    }
+  ],
+  // Mỗi 5 phút: bài tập đã hết hạn nộp mà chưa chấm → tự khởi chạy grade-assignment.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Prompt AI viết dạng Markdown, import thành chuỗi.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "vars": {
     // Origin người dùng truy cập (dev: Vite proxy). Dùng để tạo OAuth redirect URI.
-    "APP_URL": "http://localhost:5180"
+    "APP_URL": "http://localhost:5180" // deploy: thay bằng biến APP_URL của GitHub
   }
 }

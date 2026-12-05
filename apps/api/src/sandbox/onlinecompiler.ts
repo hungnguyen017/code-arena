@@ -132,7 +132,8 @@ export class OnlineCompilerRunner implements SandboxRunner {
       res.tests.forEach((r, j) => {
         results.tests.push({
           testId: batch[j]!.id,
-          verdict: mapVerdict(r.verdict),
+          // Lỗi biên dịch: dịch vụ đánh dấu mọi test "skipped" → coi là CE.
+          verdict: res.compile_error ? "CE" : mapVerdict(r.verdict),
           timeMs: toMs(r.time),
           memoryKb: toKb(r.memory),
           stdout: r.output ?? "",
@@ -147,7 +148,7 @@ export class OnlineCompilerRunner implements SandboxRunner {
         break;
       }
     }
-    return results;
+    return language === "python" ? pythonSyntaxErrorAsCE(results) : results;
   }
 
   async runOnce(language: Language, source: string, stdin: string, limits: SandboxLimits): Promise<RunOnceResult> {
@@ -178,4 +179,16 @@ function classifyRunOnce(r: OcRunCodeResponse): RunOnceResult["verdict"] {
   // Python không có bước biên dịch riêng: coi lỗi cú pháp là CE.
   if (/\b(SyntaxError|IndentationError|TabError)\b/.test(r.error)) return "CE";
   return "RE";
+}
+
+/**
+ * run-tests trả `runtime_error` cho lỗi cú pháp Python (Python không có bước biên dịch riêng).
+ * Mọi test đều RE vì SyntaxError/IndentationError/TabError (không có Traceback) → coi là CE.
+ */
+function pythonSyntaxErrorAsCE(res: RunTestsResult): RunTestsResult {
+  if (res.compileError || res.tests.length === 0) return res;
+  const isSyntax = (stderr: string) =>
+    !stderr.includes("Traceback (most recent call last)") && /\b(SyntaxError|IndentationError|TabError)\b/.test(stderr);
+  if (!res.tests.every((t) => t.verdict === "RE" && isSyntax(t.stderr))) return res;
+  return { compileError: res.tests[0]!.stderr, tests: res.tests.map((t) => ({ ...t, verdict: "CE" as const })) };
 }

@@ -18,7 +18,7 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 
 export const roleEnum = pgEnum("role", ["teacher", "student"]);
 export const languageEnum = pgEnum("language", ["cpp", "python"]);
-export const oauthProviderEnum = pgEnum("oauth_provider", ["google", "github"]);
+export const oauthProviderEnum = pgEnum("oauth_provider", ["google", "github"]); // github: giá trị cũ, không còn dùng
 export const gradingStatusEnum = pgEnum("grading_status", ["open", "grading", "graded"]);
 export const submissionStatusEnum = pgEnum("submission_status", ["queued", "running", "judged", "error"]);
 export const verdictEnum = pgEnum("verdict", ["AC", "WA", "TLE", "MLE", "RE", "CE"]);
@@ -74,13 +74,17 @@ export const assignments = pgTable("assignments", {
   code: text("code").notNull().unique(),
   title: text("title").notNull(),
   statementMd: text("statement_md").notNull(),
-  language: languageEnum("language").notNull(),
-  templateCode: text("template_code"),
+  /** Ngôn ngữ SV được chọn (mỗi bài nộp mang ngôn ngữ riêng). Code khung = templateFor(signature, language). */
+  languages: languageEnum("languages").array().notNull(),
+  /** FunctionSignature (packages/shared/src/signature.ts). Null = bài cũ kiểu stdin/stdout (không còn hỗ trợ). */
+  signature: jsonb("signature"),
   referenceSolution: text("reference_solution"),
   timeLimitMs: integer("time_limit_ms").notNull().default(2000),
   memoryLimitMb: integer("memory_limit_mb").notNull().default(256),
   deadlineAt: timestamp("deadline_at", { withTimezone: true }),
   gradingStatus: gradingStatusEnum("grading_status").notNull().default("open"),
+  /** Bài tập thuộc bộ dữ liệu thực nghiệm: ẩn với SV, không chấm chính thức. */
+  isDataset: boolean("is_dataset").notNull().default(false),
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),
@@ -177,6 +181,13 @@ export const similarityScans = pgTable("similarity_scans", {
   assignmentId: uuid("assignment_id")
     .notNull()
     .references(() => assignments.id, { onDelete: "cascade" }),
+  /**
+   * Một lần quét (workflow chấm/quét) tạo một scan cho mỗi ngôn ngữ (API Nhóm 1.1 nhận một ngôn ngữ / scan);
+   * các scan cùng lần quét có chung batch_id.
+   */
+  batchId: uuid("batch_id").notNull(),
+  /** Ngôn ngữ của các bài nộp trong scan này. */
+  language: languageEnum("language").notNull(),
   externalScanId: text("external_scan_id"),
   status: text("status").notNull(),
   requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
@@ -204,10 +215,49 @@ export const similarityResults = pgTable(
   (t) => [uniqueIndex("similarity_results_scan_submission").on(t.scanId, t.submissionId)],
 );
 
+/** Dữ liệu của Mock 1.1 (giả lập API Nhóm 1.1 khi họ chưa sẵn sàng). */
+export const mockSimilarityScans = pgTable("mock_similarity_scans", {
+  id: text("id").primaryKey(),
+  request: jsonb("request").notNull(),
+  /** Kết quả tính sẵn lúc tạo scan; GET trả "processing" cho tới khi readyAt. */
+  results: jsonb("results").notNull(),
+  readyAt: timestamp("ready_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
 // ---------- Chấm điểm ----------
+
+/** Metadata của bài nộp trong bộ dữ liệu thực nghiệm. Điểm chuẩn ở ground_truth_scores. */
+export const datasetItems = pgTable("dataset_items", {
+  submissionId: uuid("submission_id")
+    .primaryKey()
+    .references(() => submissions.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  category: text("category"),
+  inConsistencySet: boolean("in_consistency_set").notNull().default(false),
+});
+
+/** Một lượt thực nghiệm (nhiều phương án × lần lặp × bài). */
+export const experiments = pgTable("experiments", {
+  id: id(),
+  name: text("name").notNull(),
+  kind: text("kind").notNull(), // accuracy | consistency
+  plans: jsonb("plans").notNull(), // ["A","B","C"]
+  repeats: integer("repeats").notNull().default(1),
+  model: text("model").notNull(),
+  submissionIds: jsonb("submission_ids").notNull(), // uuid[] đã chốt lúc tạo
+  status: text("status").notNull().default("queued"), // ExperimentStatus
+  plannedRuns: integer("planned_runs").notNull(),
+  resumeAt: timestamp("resume_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
 
 export const experimentRuns = pgTable("experiment_runs", {
   id: id(),
+  experimentId: uuid("experiment_id").references(() => experiments.id, { onDelete: "cascade" }),
   plan: planEnum("plan").notNull(),
   promptVersion: text("prompt_version").notNull(),
   repeatIndex: integer("repeat_index").notNull().default(0),
