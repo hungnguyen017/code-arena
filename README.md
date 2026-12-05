@@ -85,6 +85,33 @@ Bài bị gắn cờ nghi chép hoặc self-check thất bại sẽ **chờ GV d
 - Kiểm thử: `ai-check.ts`, `similarity-check.ts`, `metrics-check.ts`, `driver-check.ts` trong `apps/api/scripts`.
 - Cron test local: `npx wrangler dev --test-scheduled` rồi `curl localhost:8787/cdn-cgi/handler/scheduled`.
 
+## Deploy (Cloudflare Workers + Neon)
+
+Deploy tự động bằng GitHub Actions (`.github/workflows/deploy.yml`) khi merge vào `main`, hoặc bấm **Run workflow**.
+Không có giá trị production nào nằm trong repo: `wrangler.jsonc` giữ cấu hình dev, workflow điền giá trị thật lúc deploy
+(`scripts/ci/prepare-wrangler.mjs`) rồi chạy migration, `wrangler deploy` và đồng bộ Worker secrets.
+
+Một lần duy nhất:
+1. Tạo database trên [Neon](https://neon.tech) → lấy connection string.
+2. `npx wrangler login` → `npx wrangler hyperdrive create code-arena-db --connection-string="<chuỗi Neon, bỏ -pooler>"` → lấy id.
+3. Cloudflare → *My Profile → API Tokens → Create Token* → template **Edit Cloudflare Workers**, thêm quyền *Account · Hyperdrive · Edit*.
+4. GitHub → *Settings → Secrets and variables → Actions*:
+
+| Loại | Tên | Giá trị |
+|---|---|---|
+| Secret | `CLOUDFLARE_API_TOKEN` | token ở bước 3 |
+| Secret | `DATABASE_URL` | connection string Neon (dùng cho migration) |
+| Secret | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client Google |
+| Secret | `SETTINGS_ENC_KEY` | `openssl rand -base64 32` — **không đổi sau khi đã lưu API key trong Cài đặt** |
+| Secret | `BOOTSTRAP_TEACHER_EMAIL` | email giảng viên đầu tiên |
+| Secret | `ONLINECOMPILER_API_KEY` | tuỳ chọn |
+| Variable | `CLOUDFLARE_ACCOUNT_ID` | `npx wrangler whoami` |
+| Variable | `HYPERDRIVE_ID` | id ở bước 2 |
+| Variable | `APP_URL` | `https://code-arena.<tên>.workers.dev` (không có `/` cuối) |
+
+5. Google Cloud → OAuth client: thêm `APP_URL` vào *Authorized JavaScript origins* và `APP_URL/api/auth/google/callback` vào *Authorized redirect URIs*.
+6. Sau deploy: đăng nhập bằng email giảng viên → **Cài đặt** → nhập key LLM / sandbox (database production là database mới).
+
 ## Đổi schema DB
 
 Sửa `apps/api/src/db/schema.ts` → `npm run db:generate` → `npm run db:migrate`.
