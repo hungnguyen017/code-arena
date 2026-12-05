@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { Plus } from "lucide-react";
 import type { AssignmentSummary } from "@code-arena/shared";
+import { GradingBadge } from "@/components/teacher/GradingBadge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
-import { GRADING_CLASS, GRADING_LABEL, LANGUAGE_LABEL, formatDateTime, listAssignments } from "../../lib/teacherApi";
+import { LANGUAGE_LABEL, formatDateTime, listAssignments } from "../../lib/teacherApi";
 
 export function TeacherAssignmentsPage() {
   const [items, setItems] = useState<AssignmentSummary[] | null>(null);
@@ -13,42 +20,67 @@ export function TeacherAssignmentsPage() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
-        <h2>Bài tập</h2>
-        <Link to="/assignments/new" className="btn btn-primary">Tạo bài tập</Link>
+        <h2 className="text-2xl font-semibold tracking-tight">Bài tập</h2>
+        <Button asChild>
+          <Link to="/assignments/new"><Plus />Tạo bài tập</Link>
+        </Button>
       </div>
-      {error && <p className="error">{error}</p>}
-      {!items && !error && <p className="muted">Đang tải...</p>}
-      {items && items.length === 0 && (
-        <div className="card text-center p-6!">
-          <p className="muted">Chưa có bài tập nào. Hãy tạo bài tập đầu tiên.</p>
+      {error && (
+        <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
+      )}
+      {!items && !error && (
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
         </div>
       )}
+      {items && items.length === 0 && (
+        <Card>
+          <CardContent className="py-6 text-center text-muted-foreground">
+            Chưa có bài tập nào. Hãy tạo bài tập đầu tiên.
+          </CardContent>
+        </Card>
+      )}
       {items && items.length > 0 && (
-        <div className="card p-0! overflow-x-auto">
-          <table className="w-full border-collapse text-left [&_th]:bg-gray-50 [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:text-xs [&_th]:font-semibold [&_th]:text-gray-500 [&_td]:border-t [&_td]:border-gray-200 [&_td]:px-3.5 [&_td]:py-2.5 [&_a]:text-blue-600 [&_a:hover]:underline [&_.num]:text-right">
-            <thead>
-              <tr>
-                <th>Mã</th><th>Tiêu đề</th><th>Ngôn ngữ</th><th>Hạn nộp</th>
-                <th className="num">Số test</th><th className="num">SV đã nộp</th><th>Trạng thái chấm</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Card className="py-0 overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Mã</TableHead>
+                <TableHead>Tiêu đề</TableHead>
+                <TableHead>Ngôn ngữ</TableHead>
+                <TableHead>Hạn nộp</TableHead>
+                <TableHead className="text-right">Số test</TableHead>
+                <TableHead className="text-right">SV đã nộp</TableHead>
+                <TableHead>Trạng thái chấm</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {items.map((a) => (
-                <tr key={a.id}>
-                  <td><Link to={`/assignments/${a.id}`}><b>{a.code}</b></Link></td>
-                  <td><Link to={`/assignments/${a.id}`}>{a.title}</Link></td>
-                  <td>{LANGUAGE_LABEL[a.language]}</td>
-                  <td>{formatDateTime(a.deadlineAt)}</td>
-                  <td className="num">{a.testCaseCount}</td>
-                  <td className="num">{a.submissionCount}</td>
-                  <td><span className={`rounded-full px-2 py-0.5 text-xs ${GRADING_CLASS[a.gradingStatus]}`}>{GRADING_LABEL[a.gradingStatus]}</span></td>
-                </tr>
+                <TableRow key={a.id}>
+                  <TableCell>
+                    <Button asChild variant="link" className="h-auto p-0 font-semibold">
+                      <Link to={`/assignments/${a.id}`}>{a.code}</Link>
+                    </Button>
+                  </TableCell>
+                  <TableCell>
+                    <Button asChild variant="link" className="h-auto p-0">
+                      <Link to={`/assignments/${a.id}`}>{a.title}</Link>
+                    </Button>
+                  </TableCell>
+                  <TableCell>{LANGUAGE_LABEL[a.language]}</TableCell>
+                  <TableCell>{formatDateTime(a.deadlineAt)}</TableCell>
+                  <TableCell className="text-right">{a.testCaseCount}</TableCell>
+                  <TableCell className="text-right">{a.submissionCount}</TableCell>
+                  <TableCell><GradingBadge status={a.gradingStatus} /></TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </Card>
       )}
     </div>
   );

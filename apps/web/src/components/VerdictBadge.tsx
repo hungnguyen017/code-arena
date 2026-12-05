@@ -1,4 +1,7 @@
 import type { SubmissionStatus, Verdict } from "@code-arena/shared";
+import { Loader2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 const LABEL: Record<Verdict, string> = {
   AC: "Đạt (AC)",
@@ -9,18 +12,41 @@ const LABEL: Record<Verdict, string> = {
   CE: "Lỗi biên dịch (CE)",
 };
 
+const TONE: Record<Verdict, string> = {
+  AC: "bg-emerald-100 text-emerald-800",
+  WA: "bg-red-100 text-red-800",
+  TLE: "bg-amber-100 text-amber-800",
+  MLE: "bg-amber-100 text-amber-800",
+  RE: "bg-violet-100 text-violet-800",
+  CE: "bg-zinc-200 text-zinc-700",
+};
+
 /** Verdict tổng / từng test. `short` chỉ hiện mã (AC, WA…). */
-export function VerdictBadge({ verdict, short = false }: { verdict: Verdict; short?: boolean }) {
+export function VerdictBadge({ verdict, short = false, className }: { verdict: Verdict; short?: boolean; className?: string }) {
   return (
-    <span className={`verdict verdict-${verdict}`} title={LABEL[verdict]}>
+    <Badge variant="outline" title={LABEL[verdict]} className={cn("border-transparent font-semibold", TONE[verdict], className)}>
       {short ? verdict : LABEL[verdict]}
-    </span>
+    </Badge>
   );
 }
 
 /** Trạng thái bài nộp: chờ / đang chạy / lỗi hệ thống, hoặc verdict khi đã chấm. */
-export function SubmissionStatusBadge({ status, verdict }: { status: SubmissionStatus; verdict: Verdict | null }) {
-  if (status === "judged" && verdict) return <VerdictBadge verdict={verdict} />;
-  const text = { queued: "Đang chờ", running: "Đang chạy test", judged: "Đã chấm", error: "Lỗi hệ thống" }[status];
-  return <span className={`verdict status-${status}`}>{text}</span>;
+export function SubmissionStatusBadge({
+  status,
+  verdict,
+  className,
+}: {
+  status: SubmissionStatus;
+  verdict: Verdict | null;
+  className?: string;
+}) {
+  if (status === "judged" && verdict) return <VerdictBadge verdict={verdict} className={className} />;
+  if (status === "error") return <Badge variant="destructive" className={className}>Lỗi hệ thống</Badge>;
+  if (status === "judged") return <Badge variant="secondary" className={className}>Đã chấm</Badge>;
+  return (
+    <Badge variant="outline" className={cn("border-transparent bg-sky-100 text-sky-800", className)}>
+      <Loader2 className="animate-spin" />
+      {status === "queued" ? "Đang chờ" : "Đang chạy test"}
+    </Badge>
+  );
 }

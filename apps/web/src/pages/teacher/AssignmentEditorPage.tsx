@@ -1,6 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
 import { RUBRIC_TOTAL, assignmentInputSchema, type AssignmentDetail, type Language } from "@code-arena/shared";
+import { Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiError, errorMessage } from "../../lib/api";
 import { createAssignment, getAssignment, updateAssignment } from "../../lib/teacherApi";
 
@@ -114,6 +125,7 @@ export function AssignmentEditorPage() {
     setSaving(true);
     try {
       const saved = id ? await updateAssignment(id, parsed.data) : await createAssignment(parsed.data);
+      toast.success("Đã lưu bài tập");
       navigate(`/assignments/${saved.id}`);
     } catch (err) {
       if (err instanceof ApiError && (err.body as { error?: string } | null)?.error === "code_taken") {
@@ -123,140 +135,166 @@ export function AssignmentEditorPage() {
     }
   }
 
-  if (loading) return <p className="muted">Đang tải...</p>;
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  const mono = "font-mono text-[13px]";
 
   return (
     <form className="flex flex-col gap-4" onSubmit={onSubmit}>
       <div className="flex items-center justify-between gap-3">
-        <h2>{editing ? "Sửa bài tập" : "Tạo bài tập"}</h2>
-        <div className="actions">
-          <button type="button" className="btn" onClick={() => navigate(id ? `/assignments/${id}` : "/")}>Huỷ</button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Đang lưu..." : "Lưu"}</button>
+        <h2 className="text-2xl font-semibold tracking-tight">{editing ? "Sửa bài tập" : "Tạo bài tập"}</h2>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" onClick={() => navigate(id ? `/assignments/${id}` : "/")}>Huỷ</Button>
+          <Button type="submit" disabled={saving}>{saving ? "Đang lưu..." : "Lưu"}</Button>
         </div>
       </div>
 
       {issues.length > 0 && (
-        <div className="error">
-          <b>Không lưu được:</b>
-          <ul className="mt-1 pl-4.5 list-disc">{issues.map((m, i) => <li key={i}>{m}</li>)}</ul>
-        </div>
+        <Alert variant="destructive">
+          <AlertTitle>Không lưu được</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4.5">{issues.map((m, i) => <li key={i}>{m}</li>)}</ul>
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="card flex flex-col gap-3 p-5!">
-        <h3>Thông tin chung</h3>
-        <div className="row">
-          <label className="field" style={{ flex: "0 0 160px" }}>
-            <span className="field-label">Mã bài</span>
-            <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={20} placeholder="BT01" />
-          </label>
-          <label className="field" style={{ flex: 3 }}>
-            <span className="field-label">Tiêu đề</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-          </label>
-          <label className="field" style={{ flex: "0 0 160px" }}>
-            <span className="field-label">Ngôn ngữ</span>
-            <select value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
-              <option value="python">Python</option>
-              <option value="cpp">C++</option>
-            </select>
-          </label>
-        </div>
-        <label className="field">
-          <span className="field-label">Đề bài (Markdown)</span>
-          <textarea className="min-h-70" value={statementMd} onChange={(e) => setStatementMd(e.target.value)} />
-        </label>
-        <label className="field">
-          <span className="field-label">Code khung mẫu (tuỳ chọn)</span>
-          <textarea className="font-mono text-[13px]" rows={8} value={templateCode} onChange={(e) => setTemplateCode(e.target.value)} spellCheck={false} />
-        </label>
-        <label className="field">
-          <span className="field-label">Lời giải mẫu (tuỳ chọn)</span>
-          <textarea className="font-mono text-[13px]" rows={8} value={referenceSolution} onChange={(e) => setReferenceSolution(e.target.value)} spellCheck={false} />
-          <span className="muted small">Dùng để phát hiện AI lộ đáp án — SV không thấy.</span>
-        </label>
-        <div className="row">
-          <label className="field">
-            <span className="field-label">Time limit (ms)</span>
-            <input type="number" min={100} max={30000} value={timeLimitMs} onChange={(e) => setTimeLimitMs(e.target.value)} />
-          </label>
-          <label className="field">
-            <span className="field-label">Memory limit (MB)</span>
-            <input type="number" min={16} max={512} value={memoryLimitMb} onChange={(e) => setMemoryLimitMb(e.target.value)} />
-          </label>
-          <label className="field">
-            <span className="field-label">Hạn nộp (để trống = không hạn)</span>
-            <input type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
-          </label>
-        </div>
-      </div>
-
-      <div className="card flex flex-col gap-3 p-5!">
-        <div className="flex items-center justify-between gap-3">
-          <h3>Test case</h3>
-          <span className="muted">{tests.length} test: {sampleCount} mẫu, {tests.length - sampleCount} ẩn</span>
-        </div>
-        {tests.map((t, i) => (
-          <div className="flex flex-col gap-2 rounded-lg border border-gray-300 bg-gray-50 p-3" key={t.key}>
-            <b>Test {i + 1}</b>
-            <div className="grid grid-cols-2 gap-3 [&_textarea]:min-h-24">
-              <label className="field">
-                <span className="field-label">Input</span>
-                <textarea className="font-mono text-[13px]" value={t.input} onChange={(e) => patchTest(t.key, { input: e.target.value })} spellCheck={false} />
-              </label>
-              <label className="field">
-                <span className="field-label">Output mong đợi</span>
-                <textarea className="font-mono text-[13px]" value={t.expectedOutput} onChange={(e) => patchTest(t.key, { expectedOutput: e.target.value })} spellCheck={false} />
-              </label>
+      <Card>
+        <CardHeader><CardTitle>Thông tin chung</CardTitle></CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-wrap gap-3">
+            <div className="flex w-40 flex-col gap-2">
+              <Label htmlFor="code">Mã bài</Label>
+              <Input id="code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={20} placeholder="BT01" />
             </div>
-            <div className="flex items-center gap-4">
-              <label className="checkbox">
-                <input type="checkbox" checked={t.isSample} onChange={(e) => patchTest(t.key, { isSample: e.target.checked })} />
-                Test mẫu (SV thấy)
-              </label>
-              <label className="field">
-                <input value={t.note} maxLength={200} placeholder="Ghi chú, ví dụ: test biên" onChange={(e) => patchTest(t.key, { note: e.target.value })} />
-              </label>
-              <button type="button" className="btn text-red-600 hover:bg-red-50" disabled={tests.length <= 1} onClick={() => setTests((l) => l.filter((x) => x.key !== t.key))}>
-                Xoá
-              </button>
+            <div className="flex min-w-60 flex-1 flex-col gap-2">
+              <Label htmlFor="title">Tiêu đề</Label>
+              <Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+            </div>
+            <div className="flex w-40 flex-col gap-2">
+              <Label htmlFor="language">Ngôn ngữ</Label>
+              <Select value={language} onValueChange={(v) => setLanguage(v as Language)}>
+                <SelectTrigger id="language" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="python">Python</SelectItem>
+                  <SelectItem value="cpp">C++</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
-        ))}
-        <div><button type="button" className="btn" onClick={() => setTests((l) => [...l, newTest()])}>Thêm test</button></div>
-      </div>
-
-      <div className="card flex flex-col gap-3 p-5!">
-        <div className="flex items-center justify-between gap-3">
-          <h3>Rubric</h3>
-          <span className={`font-semibold${totalOk ? "" : " text-red-600"}`}>Tổng: {Math.round(total * 1000) / 1000} / {RUBRIC_TOTAL}</span>
-        </div>
-        {rubric.map((c) => (
-          <div className="flex flex-col gap-2 rounded-lg border border-gray-300 bg-gray-50 p-3" key={c.key}>
-            <div className="grid grid-cols-[140px_1fr_100px_auto] gap-3 items-end">
-              <label className="field">
-                <span className="field-label">Key</span>
-                <input className="font-mono text-[13px]" value={c.critKey} placeholder="correctness" onChange={(e) => patchCrit(c.key, { critKey: e.target.value })} />
-              </label>
-              <label className="field">
-                <span className="field-label">Tên</span>
-                <input value={c.name} maxLength={100} onChange={(e) => patchCrit(c.key, { name: e.target.value })} />
-              </label>
-              <label className="field">
-                <span className="field-label">Điểm tối đa</span>
-                <input type="number" min={0.5} max={10} step={0.5} value={c.maxPoints} onChange={(e) => patchCrit(c.key, { maxPoints: e.target.value })} />
-              </label>
-              <button type="button" className="btn text-red-600 hover:bg-red-50" disabled={rubric.length <= 1} onClick={() => setRubric((l) => l.filter((x) => x.key !== c.key))}>
-                Xoá
-              </button>
-            </div>
-            <label className="field">
-              <span className="field-label">Mô tả</span>
-              <input value={c.description} maxLength={1000} onChange={(e) => patchCrit(c.key, { description: e.target.value })} />
-            </label>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="statement">Đề bài (Markdown)</Label>
+            <Textarea id="statement" className="min-h-70" value={statementMd} onChange={(e) => setStatementMd(e.target.value)} />
           </div>
-        ))}
-        <div><button type="button" className="btn" onClick={() => setRubric((l) => [...l, newCrit()])}>Thêm tiêu chí</button></div>
-      </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="template">Code khung mẫu (tuỳ chọn)</Label>
+            <Textarea id="template" className={mono} rows={8} value={templateCode} onChange={(e) => setTemplateCode(e.target.value)} spellCheck={false} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="reference">Lời giải mẫu (tuỳ chọn)</Label>
+            <Textarea id="reference" className={mono} rows={8} value={referenceSolution} onChange={(e) => setReferenceSolution(e.target.value)} spellCheck={false} />
+            <p className="text-sm text-muted-foreground">Dùng để phát hiện AI lộ đáp án — SV không thấy.</p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="tl">Time limit (ms)</Label>
+              <Input id="tl" type="number" min={100} max={30000} value={timeLimitMs} onChange={(e) => setTimeLimitMs(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="ml">Memory limit (MB)</Label>
+              <Input id="ml" type="number" min={16} max={512} value={memoryLimitMb} onChange={(e) => setMemoryLimitMb(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="deadline">Hạn nộp (để trống = không hạn)</Label>
+              <Input id="deadline" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle>Test case</CardTitle>
+            <span className="text-sm text-muted-foreground">{tests.length} test: {sampleCount} mẫu, {tests.length - sampleCount} ẩn</span>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {tests.map((t, i) => (
+            <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3" key={t.key}>
+              <b>Test {i + 1}</b>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`in-${t.key}`}>Input</Label>
+                  <Textarea id={`in-${t.key}`} className={`${mono} min-h-24 bg-background`} value={t.input} onChange={(e) => patchTest(t.key, { input: e.target.value })} spellCheck={false} />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`out-${t.key}`}>Output mong đợi</Label>
+                  <Textarea id={`out-${t.key}`} className={`${mono} min-h-24 bg-background`} value={t.expectedOutput} onChange={(e) => patchTest(t.key, { expectedOutput: e.target.value })} spellCheck={false} />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Checkbox id={`sample-${t.key}`} checked={t.isSample} onCheckedChange={(v) => patchTest(t.key, { isSample: v === true })} />
+                  <Label htmlFor={`sample-${t.key}`}>Test mẫu (SV thấy)</Label>
+                </div>
+                <Input className="min-w-48 flex-1 bg-background" value={t.note} maxLength={200} placeholder="Ghi chú, ví dụ: test biên" aria-label="Ghi chú" onChange={(e) => patchTest(t.key, { note: e.target.value })} />
+                <Button type="button" variant="outline" className="text-destructive hover:text-destructive" disabled={tests.length <= 1} onClick={() => setTests((l) => l.filter((x) => x.key !== t.key))}>
+                  <Trash2 />Xoá
+                </Button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <Button type="button" variant="outline" onClick={() => setTests((l) => [...l, newTest()])}><Plus />Thêm test</Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle>Rubric</CardTitle>
+            <span className={`font-semibold${totalOk ? "" : " text-destructive"}`}>Tổng: {Math.round(total * 1000) / 1000} / {RUBRIC_TOTAL}</span>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {rubric.map((c) => (
+            <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3" key={c.key}>
+              <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[160px_1fr_110px_auto]">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`key-${c.key}`}>Key</Label>
+                  <Input id={`key-${c.key}`} className={`${mono} bg-background`} value={c.critKey} placeholder="correctness" onChange={(e) => patchCrit(c.key, { critKey: e.target.value })} />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`name-${c.key}`}>Tên</Label>
+                  <Input id={`name-${c.key}`} className="bg-background" value={c.name} maxLength={100} onChange={(e) => patchCrit(c.key, { name: e.target.value })} />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`pts-${c.key}`}>Điểm tối đa</Label>
+                  <Input id={`pts-${c.key}`} className="bg-background" type="number" min={0.5} max={10} step={0.5} value={c.maxPoints} onChange={(e) => patchCrit(c.key, { maxPoints: e.target.value })} />
+                </div>
+                <Button type="button" variant="outline" className="text-destructive hover:text-destructive" disabled={rubric.length <= 1} onClick={() => setRubric((l) => l.filter((x) => x.key !== c.key))}>
+                  <Trash2 />Xoá
+                </Button>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`desc-${c.key}`}>Mô tả</Label>
+                <Input id={`desc-${c.key}`} className="bg-background" value={c.description} maxLength={1000} onChange={(e) => patchCrit(c.key, { description: e.target.value })} />
+              </div>
+            </div>
+          ))}
+          <div>
+            <Button type="button" variant="outline" onClick={() => setRubric((l) => [...l, newCrit()])}><Plus />Thêm tiêu chí</Button>
+          </div>
+        </CardContent>
+      </Card>
     </form>
   );
 }

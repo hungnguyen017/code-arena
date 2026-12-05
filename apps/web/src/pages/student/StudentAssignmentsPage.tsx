@@ -1,9 +1,13 @@
 import type { AssignmentSummary } from "@code-arena/shared";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { SubmissionStatusBadge } from "../../components/VerdictBadge";
-import { errorMessage } from "../../lib/api";
-import { formatDeadline, listAssignments } from "../../lib/studentApi";
+import { SubmissionStatusBadge } from "@/components/VerdictBadge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { errorMessage } from "@/lib/api";
+import { formatDeadline, listAssignments } from "@/lib/studentApi";
 
 export function StudentAssignmentsPage() {
   const [items, setItems] = useState<AssignmentSummary[] | null>(null);
@@ -13,40 +17,53 @@ export function StudentAssignmentsPage() {
     listAssignments().then(setItems, (e) => setError(errorMessage(e)));
   }, []);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!items) return <p className="muted">Đang tải…</p>;
+  if (error)
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
 
   return (
-    <div>
-      <h2 className="mb-4 text-xl font-semibold">Bài tập</h2>
-      {items.length === 0 ? (
-        <p className="muted">Chưa có bài tập nào.</p>
+    <div className="grid gap-4">
+      <h2 className="text-xl font-semibold">Bài tập</h2>
+      {!items ? (
+        <div className="grid gap-3">
+          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
+        </div>
+      ) : items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Chưa có bài tập nào.</p>
       ) : (
         <div className="grid gap-3">
           {items.map((a) => {
             const d = formatDeadline(a.deadlineAt);
             return (
-              <Link
-                key={a.id}
-                to={`/assignments/${a.id}`}
-                className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-gray-300 bg-white px-5 py-4 text-inherit no-underline hover:border-blue-400 hover:shadow-sm"
-              >
-                <span className="w-24 font-mono text-sm text-gray-500">{a.code}</span>
-                <span className="min-w-48 flex-1 font-medium">{a.title}</span>
-                <span className="rounded bg-gray-100 px-2 py-0.5 text-xs">{a.language === "cpp" ? "C++" : "Python"}</span>
-                <span className="w-56 text-sm">
-                  Hạn nộp:{" "}
-                  {d.past ? <span className="font-medium text-red-600">Đã hết hạn</span> : d.text}
-                  {d.past && <span className="block text-xs text-gray-500">{d.text}</span>}
-                </span>
-                <span className="w-24 text-sm text-gray-600">Đã nộp: {a.submissionCount}</span>
-                <span className="w-40 text-right">
-                  {a.myLatest ? (
-                    <SubmissionStatusBadge status={a.myLatest.status} verdict={a.myLatest.verdict} />
-                  ) : (
-                    <span className="text-xs text-gray-400">Chưa nộp</span>
-                  )}
-                </span>
+              <Link key={a.id} to={`/assignments/${a.id}`} className="block">
+                <Card className="py-0 transition-colors hover:border-primary/50 hover:bg-accent/30">
+                  <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
+                    <span className="w-24 font-mono text-sm text-muted-foreground">{a.code}</span>
+                    <span className="min-w-48 flex-1 font-medium">{a.title}</span>
+                    <Badge variant="secondary">{a.language === "cpp" ? "C++" : "Python"}</Badge>
+                    <span className="flex w-56 flex-col items-start gap-0.5 text-sm">
+                      {d.past ? (
+                        <>
+                          <Badge variant="destructive">Đã hết hạn</Badge>
+                          <span className="text-xs text-muted-foreground">{d.text}</span>
+                        </>
+                      ) : (
+                        <span>Hạn nộp: {d.text}</span>
+                      )}
+                    </span>
+                    <span className="w-24 text-sm text-muted-foreground">Đã nộp: {a.submissionCount}</span>
+                    <span className="flex w-40 justify-end">
+                      {a.myLatest ? (
+                        <SubmissionStatusBadge status={a.myLatest.status} verdict={a.myLatest.verdict} />
+                      ) : (
+                        <Badge variant="outline" className="text-muted-foreground">Chưa nộp</Badge>
+                      )}
+                    </span>
+                  </CardContent>
+                </Card>
               </Link>
             );
           })}

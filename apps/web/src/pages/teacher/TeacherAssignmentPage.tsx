@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { Pencil, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import type { AssignmentDetail, SubmissionListItem } from "@code-arena/shared";
-import { SubmissionStatusBadge } from "../../components/VerdictBadge";
-import { errorMessage } from "../../lib/api";
+import { GradingBadge } from "@/components/teacher/GradingBadge";
+import { Markdown } from "@/components/Markdown";
+import { SubmissionStatusBadge } from "@/components/VerdictBadge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
-  GRADING_CLASS, GRADING_LABEL, LANGUAGE_LABEL, deleteAssignment, formatDateTime, getAssignment, listSubmissions,
-} from "../../lib/teacherApi";
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { errorMessage } from "../../lib/api";
+import { LANGUAGE_LABEL, deleteAssignment, formatDateTime, getAssignment, listSubmissions } from "../../lib/teacherApi";
 
 export function TeacherAssignmentPage() {
   const { id = "" } = useParams();
@@ -14,6 +29,7 @@ export function TeacherAssignmentPage() {
   const [subs, setSubs] = useState<SubmissionListItem[] | null>(null);
   const [onlyLatest, setOnlyLatest] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     getAssignment(id).then(setA, (e) => setError(errorMessage(e)));
@@ -33,87 +49,141 @@ export function TeacherAssignmentPage() {
   }, [pending, loadSubs]);
 
   async function onDelete() {
-    if (!a || !confirm(`Xoá bài tập "${a.code} - ${a.title}"? Mọi bài nộp sẽ bị xoá theo.`)) return;
+    if (!a) return;
+    setDeleting(true);
     try {
       await deleteAssignment(a.id);
+      toast.success(`Đã xoá bài tập ${a.code}`);
       navigate("/");
     } catch (e) {
-      setError(errorMessage(e));
+      toast.error(errorMessage(e));
+      setDeleting(false);
     }
   }
 
-  if (!a) return error ? <p className="error">{error}</p> : <p className="muted">Đang tải...</p>;
+  if (!a) {
+    return error ? (
+      <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
+    ) : (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-8 w-1/2" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
+  }
 
   const samples = a.testCases.filter((t) => t.isSample).length;
   const hidden = a.testCases.length - samples;
   const shown = (subs ?? []).filter((s) => !onlyLatest || s.isLatest);
 
   return (
-    <div className="flex flex-col gap-3">
-      {error && <p className="error">{error}</p>}
-      <div className="card p-5!">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 style={{ margin: 0 }}>{a.code} - {a.title}</h2>
-            <span className={`rounded-full px-2 py-0.5 text-xs ${GRADING_CLASS[a.gradingStatus]}`}>{GRADING_LABEL[a.gradingStatus]}</span>
+    <div className="flex flex-col gap-4">
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      <Card>
+        <CardHeader>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-2">
+              <CardTitle className="text-2xl">{a.code} - {a.title}</CardTitle>
+              <div><GradingBadge status={a.gradingStatus} /></div>
+            </div>
+            <div className="flex gap-2">
+              <Button asChild variant="outline">
+                <Link to={`/assignments/${a.id}/edit`}><Pencil />Sửa</Link>
+              </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="outline" className="text-destructive hover:text-destructive">
+                    <Trash2 />Xoá
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Xoá bài tập "{a.code} - {a.title}"?</AlertDialogTitle>
+                    <AlertDialogDescription>Mọi bài nộp sẽ bị xoá theo. Không thể hoàn tác.</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                    <AlertDialogAction variant="destructive" disabled={deleting} onClick={onDelete}>Xoá</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
           </div>
-          <div className="actions">
-            <Link to={`/assignments/${a.id}/edit`} className="btn">Sửa</Link>
-            <button type="button" className="btn text-red-600 hover:bg-red-50" onClick={onDelete}>Xoá</button>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:m-0">
+            <dt>Ngôn ngữ</dt><dd>{LANGUAGE_LABEL[a.language]}</dd>
+            <dt>Giới hạn</dt><dd>{a.timeLimitMs} ms, {a.memoryLimitMb} MB</dd>
+            <dt>Hạn nộp</dt><dd>{formatDateTime(a.deadlineAt)}</dd>
+            <dt>Test</dt><dd>{a.testCases.length} ({samples} mẫu, {hidden} ẩn)</dd>
+            <dt>Rubric</dt>
+            <dd>
+              <ul className="m-0 pl-4.5 list-disc">
+                {a.rubric.map((c) => (
+                  <li key={c.id}>
+                    <b>{c.name}</b> ({c.maxPoints} điểm)
+                    {c.description && <span className="text-muted-foreground"> - {c.description}</span>}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </dl>
+          <Separator />
+          <h4 className="font-semibold">Đề bài</h4>
+          <div className="max-h-120 overflow-auto rounded-md border bg-muted/40 p-3">
+            <Markdown>{a.statementMd}</Markdown>
           </div>
-        </div>
-        <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 my-4 [&_dt]:text-sm [&_dt]:text-gray-500 [&_dd]:m-0">
-          <dt>Ngôn ngữ</dt><dd>{LANGUAGE_LABEL[a.language]}</dd>
-          <dt>Giới hạn</dt><dd>{a.timeLimitMs} ms, {a.memoryLimitMb} MB</dd>
-          <dt>Hạn nộp</dt><dd>{formatDateTime(a.deadlineAt)}</dd>
-          <dt>Test</dt><dd>{a.testCases.length} ({samples} mẫu, {hidden} ẩn)</dd>
-          <dt>Rubric</dt>
-          <dd>
-            <ul className="m-0 pl-4.5 list-disc">
-              {a.rubric.map((c) => (
-                <li key={c.id}>
-                  <b>{c.name}</b> ({c.maxPoints} điểm)
-                  {c.description && <span className="muted"> - {c.description}</span>}
-                </li>
-              ))}
-            </ul>
-          </dd>
-        </dl>
-        <h4>Đề bài</h4>
-        <pre className="whitespace-pre-wrap bg-gray-50 border border-gray-300 rounded-md p-3 m-0 max-h-120 overflow-auto font-sans">{a.statementMd}</pre>
-      </div>
+        </CardContent>
+      </Card>
 
-      <div className="flex items-center justify-between gap-3" style={{ marginTop: 24 }}>
-        <h3 style={{ margin: 0 }}>Bài nộp</h3>
-        <label className="checkbox">
-          <input type="checkbox" checked={onlyLatest} onChange={(e) => setOnlyLatest(e.target.checked)} />
-          Chỉ hiện bài mới nhất
-        </label>
-      </div>
-      {!subs && <p className="muted">Đang tải...</p>}
-      {subs && shown.length === 0 && <div className="card text-center p-6!"><p className="muted">Chưa có bài nộp.</p></div>}
-      {shown.length > 0 && (
-        <div className="card p-0! overflow-x-auto">
-          <table className="w-full border-collapse text-left [&_th]:bg-gray-50 [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:text-xs [&_th]:font-semibold [&_th]:text-gray-500 [&_td]:border-t [&_td]:border-gray-200 [&_td]:px-3.5 [&_td]:py-2.5 [&_a]:text-blue-600 [&_a:hover]:underline [&_.num]:text-right">
-            <thead>
-              <tr><th>Sinh viên</th><th>Thời gian nộp</th><th>Trạng thái</th><th className="num">Đạt / Tổng</th><th></th></tr>
-            </thead>
-            <tbody>
-              {shown.map((s) => (
-                <tr key={s.id}>
-                  <td>
-                    <Link to={`/submissions/${s.id}`}>{s.student.name}</Link>
-                    <div className="muted small">{s.student.email}</div>
-                  </td>
-                  <td>{formatDateTime(s.createdAt)}</td>
-                  <td><SubmissionStatusBadge status={s.status} verdict={s.verdict} /></td>
-                  <td className="num">{s.passed}/{s.total}</td>
-                  <td>{s.isLatest && <span className="badge">mới nhất</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <h3 className="text-lg font-semibold">Bài nộp</h3>
+        <div className="flex items-center gap-2">
+          <Checkbox id="only-latest" checked={onlyLatest} onCheckedChange={(v) => setOnlyLatest(v === true)} />
+          <Label htmlFor="only-latest">Chỉ hiện bài mới nhất</Label>
         </div>
+      </div>
+      {!subs && (
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      )}
+      {subs && shown.length === 0 && (
+        <Card>
+          <CardContent className="py-6 text-center text-muted-foreground">Chưa có bài nộp.</CardContent>
+        </Card>
+      )}
+      {shown.length > 0 && (
+        <Card className="py-0 overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Sinh viên</TableHead>
+                <TableHead>Thời gian nộp</TableHead>
+                <TableHead>Trạng thái</TableHead>
+                <TableHead className="text-right">Đạt / Tổng</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((s) => (
+                <TableRow key={s.id}>
+                  <TableCell>
+                    <Button asChild variant="link" className="h-auto p-0">
+                      <Link to={`/submissions/${s.id}`}>{s.student.name}</Link>
+                    </Button>
+                    <div className="text-xs text-muted-foreground">{s.student.email}</div>
+                  </TableCell>
+                  <TableCell>{formatDateTime(s.createdAt)}</TableCell>
+                  <TableCell><SubmissionStatusBadge status={s.status} verdict={s.verdict} /></TableCell>
+                  <TableCell className="text-right">{s.passed}/{s.total}</TableCell>
+                  <TableCell>{s.isLatest && <Badge variant="outline">mới nhất</Badge>}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
       )}
     </div>
   );

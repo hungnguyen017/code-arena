@@ -1,13 +1,18 @@
 import type { SubmissionDetail } from "@code-arena/shared";
+import { CircleAlert, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { CodeEditor } from "../../components/CodeEditor";
-import { CodeTestTable, CompileErrorBox } from "../../components/CodeTestResults";
-import { SubmissionStatusBadge } from "../../components/VerdictBadge";
-import { errorMessage } from "../../lib/api";
-import { getSubmission } from "../../lib/studentApi";
-
-const card = "rounded-xl border border-gray-300 bg-white p-5";
+import { CodeEditor } from "@/components/CodeEditor";
+import { CodeTestTable, CompileErrorBox } from "@/components/CodeTestResults";
+import { SubmissionStatusBadge } from "@/components/VerdictBadge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { errorMessage } from "@/lib/api";
+import { getSubmission } from "@/lib/studentApi";
 
 export function SubmissionPage() {
   const { id = "" } = useParams();
@@ -36,81 +41,123 @@ export function SubmissionPage() {
     };
   }, [id]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!s) return <p className="muted">Đang tải…</p>;
+  if (error)
+    return (
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  if (!s)
+    return (
+      <div className="grid gap-4">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
 
   const m = s.metrics;
   const pending = s.status === "queued" || s.status === "running";
+  const pct = s.total > 0 ? Math.round((s.passed / s.total) * 100) : 0;
 
   return (
     <div className="grid gap-4">
-      <div>
-        <Link to={`/assignments/${s.assignmentId}`} className="text-sm text-blue-600 hover:underline">← Về bài tập</Link>
-        <div className={`${card} mt-2 flex flex-wrap items-center justify-between gap-4`}>
-          <div className="grid gap-1 text-sm text-gray-600">
-            <span>Sinh viên: <b className="text-gray-900">{s.student.name}</b> ({s.student.email})</span>
-            <span>Nộp lúc: {new Date(s.createdAt).toLocaleString("vi-VN")}</span>
-            {s.status === "judged" && <span>Đạt <b className="text-gray-900">{s.passed}/{s.total}</b> test</span>}
-          </div>
-          <div className="text-lg"><span className="[&_.verdict]:px-4 [&_.verdict]:py-1.5 [&_.verdict]:text-base"><SubmissionStatusBadge status={s.status} verdict={s.verdict} /></span></div>
-        </div>
-        {pending && <p className="muted mt-2">Đang chấm, trang sẽ tự cập nhật…</p>}
-      </div>
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild><Link to={`/assignments/${s.assignmentId}`}>Về bài tập</Link></BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem><BreadcrumbPage>Bài nộp</BreadcrumbPage></BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{s.student.name}</CardTitle>
+          <CardDescription>
+            {s.student.email} · Nộp lúc {new Date(s.createdAt).toLocaleString("vi-VN")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4">
+          {s.status === "judged" ? (
+            <div className="grid min-w-64 flex-1 gap-1.5 text-sm">
+              <span>Đạt <b>{s.passed}/{s.total}</b> test</span>
+              <Progress value={pct} className="max-w-sm" />
+            </div>
+          ) : (
+            pending && <p className="text-sm text-muted-foreground">Đang chấm, trang sẽ tự cập nhật…</p>
+          )}
+          <SubmissionStatusBadge status={s.status} verdict={s.verdict} className="px-4 py-1.5 text-base" />
+        </CardContent>
+      </Card>
 
       {s.errorMessage && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <b>Lỗi hệ thống:</b> {s.errorMessage}
-        </div>
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>Lỗi hệ thống</AlertTitle>
+          <AlertDescription>{s.errorMessage}</AlertDescription>
+        </Alert>
       )}
       {s.compileError && <CompileErrorBox text={s.compileError} />}
 
       {s.tests.length > 0 && (
-        <section className={card}>
-          <h3 className="mb-2 font-semibold">Kết quả từng test</h3>
-          <CodeTestTable tests={s.tests} />
-        </section>
+        <Card>
+          <CardHeader><CardTitle>Kết quả từng test</CardTitle></CardHeader>
+          <CardContent><CodeTestTable tests={s.tests} /></CardContent>
+        </Card>
       )}
 
       {m && (
-        <section className={card}>
-          <h3 className="mb-3 font-semibold">Chỉ số mã nguồn</h3>
-          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
-            {[
-              ["Số dòng", m.loc],
-              ["Dòng code", m.sloc],
-              ["Dòng chú thích", m.commentLines],
-              ["Độ sâu lồng nhau tối đa", m.maxNestingDepth],
-              ["Số hàm", m.functionCount],
-              ["Hàm dài nhất (dòng)", m.longestFunctionLines],
-            ].map(([k, v]) => (
-              <div key={k} className="rounded-md bg-gray-50 p-3">
-                <dt className="text-xs text-gray-500">{k}</dt>
-                <dd className="text-lg font-semibold">{v}</dd>
-              </div>
-            ))}
-          </dl>
-          <h4 className="mb-1 mt-4 text-sm font-medium">Vấn đề về phong cách code</h4>
-          {m.styleIssues.length === 0 ? (
-            <p className="muted">Không phát hiện vấn đề.</p>
-          ) : (
-            <ul className="grid gap-1 text-sm">
-              {m.styleIssues.map((i, idx) => (
-                <li key={idx}><span className="mr-2 font-mono text-xs text-gray-500">dòng {i.line}</span>{i.message}</li>
+        <Card>
+          <CardHeader><CardTitle>Chỉ số mã nguồn</CardTitle></CardHeader>
+          <CardContent className="grid gap-4">
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                ["Số dòng", m.loc],
+                ["Dòng code", m.sloc],
+                ["Dòng chú thích", m.commentLines],
+                ["Độ sâu lồng nhau tối đa", m.maxNestingDepth],
+                ["Số hàm", m.functionCount],
+                ["Hàm dài nhất (dòng)", m.longestFunctionLines],
+              ].map(([k, v]) => (
+                <Card key={k} className="gap-1 bg-muted/50 py-3 shadow-none">
+                  <CardContent className="px-4">
+                    <dt className="text-xs text-muted-foreground">{k}</dt>
+                    <dd className="text-lg font-semibold">{v}</dd>
+                  </CardContent>
+                </Card>
               ))}
-            </ul>
-          )}
-        </section>
+            </dl>
+            <Separator />
+            <div>
+              <h4 className="mb-1 text-sm font-medium">Vấn đề về phong cách code</h4>
+              {m.styleIssues.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Không phát hiện vấn đề.</p>
+              ) : (
+                <ul className="grid gap-1 text-sm">
+                  {m.styleIssues.map((i, idx) => (
+                    <li key={idx}><span className="mr-2 font-mono text-xs text-muted-foreground">dòng {i.line}</span>{i.message}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
-      <section className={card}>
-        <h3 className="mb-2 font-semibold">Mã nguồn</h3>
-        <CodeEditor value={s.sourceCode} language={s.language} readOnly height={420} />
-      </section>
+      <Card>
+        <CardHeader><CardTitle>Mã nguồn</CardTitle></CardHeader>
+        <CardContent><CodeEditor value={s.sourceCode} language={s.language} readOnly height={420} /></CardContent>
+      </Card>
 
-      <section className={`${card} border-dashed bg-gray-50 text-gray-500`}>
-        <h3 className="font-semibold">Nhận xét của AI</h3>
-        <p className="text-sm">Nhận xét của AI — sẽ có sau khi giảng viên chấm.</p>
-      </section>
+      <Card className="border-dashed bg-muted/40 shadow-none">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Sparkles className="size-4" />Nhận xét của AI</CardTitle>
+          <CardDescription>Nhận xét của AI — sẽ có sau khi giảng viên chấm.</CardDescription>
+        </CardHeader>
+      </Card>
     </div>
   );
 }

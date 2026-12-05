@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { Layout, TeacherOnly } from "./components/Layout";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "./lib/auth";
 import { AssignmentPage, HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
@@ -15,6 +17,7 @@ const teacher = (el: React.ReactNode) => <TeacherOnly>{el}</TeacherOnly>;
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
+      <TooltipProvider>
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
@@ -30,6 +33,8 @@ createRoot(document.getElementById("root")!).render(
           </Route>
         </Routes>
       </BrowserRouter>
+      <Toaster richColors position="top-right" />
+      </TooltipProvider>
     </AuthProvider>
   </StrictMode>,
 );
