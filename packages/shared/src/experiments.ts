@@ -46,7 +46,7 @@ export type DatasetAssignment = {
   id: string;
   code: string;
   title: string;
-  language: Language;
+  languages: Language[];
   rubric: { id: string; key: string; name: string; description: string; maxPoints: number }[];
   itemCount: number;
   groundTruthCount: number;

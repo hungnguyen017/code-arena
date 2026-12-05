@@ -6,8 +6,11 @@ import { parseSignature } from "../sandbox/function";
 import { loadRubric, plagiarismRuleFor, toSimilarityResult } from "./queries";
 
 export type SimilaritySource =
-  /** Kết quả của một lần quét cụ thể (null = chấm không có dữ liệu trùng lặp). */
-  | { scanId: string | null }
+  /**
+   * Kết quả của một lần quét cụ thể: batchId = similarity_scans.batch_id (một scan / ngôn ngữ, lấy scan 'done'
+   * chứa bài nộp này). null = chấm không có dữ liệu trùng lặp.
+   */
+  | { batchId: string | null }
   /** Kết quả mới nhất có cho bài nộp này (tiện cho CLI thực nghiệm). */
   | "latest";
 
@@ -63,13 +66,23 @@ export async function buildGradingContext(
       .from(similarityResults)
       .innerJoin(similarityScans, eq(similarityScans.id, similarityResults.scanId))
       .where(eq(similarityResults.submissionId, submissionId))
-      .orderBy(desc(similarityScans.requestedAt))
+      .orderBy(desc(similarityScans.requestedAt), desc(similarityScans.id))
       .limit(1);
     simRow = row?.r;
-  } else if (similarity.scanId) {
-    simRow = await db.query.similarityResults.findFirst({
-      where: and(eq(similarityResults.scanId, similarity.scanId), eq(similarityResults.submissionId, submissionId)),
-    });
+  } else if (similarity.batchId) {
+    const [row] = await db
+      .select({ r: similarityResults })
+      .from(similarityResults)
+      .innerJoin(similarityScans, eq(similarityScans.id, similarityResults.scanId))
+      .where(
+        and(
+          eq(similarityScans.batchId, similarity.batchId),
+          eq(similarityScans.status, "done"),
+          eq(similarityResults.submissionId, submissionId),
+        ),
+      )
+      .limit(1);
+    simRow = row?.r;
   }
   const sim = simRow ? toSimilarityResult(simRow, sub.studentId) : null;
   const rule = await plagiarismRuleFor(db, assignment.id, settings.plagiarism);
@@ -79,7 +92,8 @@ export async function buildGradingContext(
       code: assignment.code,
       title: assignment.title,
       statementMd: assignment.statementMd,
-      language: assignment.language,
+      // Ngôn ngữ của bài nộp (bài tập có thể cho chọn nhiều ngôn ngữ).
+      language: sub.language,
       referenceSolution: assignment.referenceSolution,
       signature: parseSignature(assignment.signature),
     },

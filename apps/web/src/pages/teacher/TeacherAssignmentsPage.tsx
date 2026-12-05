@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Plus } from "lucide-react";
 import type { AssignmentSummary } from "@code-arena/shared";
+import { LanguageBadges } from "@/components/LanguageBadges";
 import { Badge } from "@/components/ui/badge";
 import { GradingBadge } from "@/components/teacher/GradingBadge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -11,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
 import { isDatasetAssignment } from "../../lib/experimentsApi";
-import { LANGUAGE_LABEL, formatDateTime, listAssignments } from "../../lib/teacherApi";
+import { formatDateTime, listAssignments } from "../../lib/teacherApi";
 
 export function TeacherAssignmentsPage() {
   const [items, setItems] = useState<AssignmentSummary[] | null>(null);
@@ -74,7 +75,7 @@ export function TeacherAssignmentsPage() {
                     </Button>
                     {isDatasetAssignment(a) && <Badge variant="secondary" className="ml-2">Dữ liệu thực nghiệm</Badge>}
                   </TableCell>
-                  <TableCell>{LANGUAGE_LABEL[a.language]}</TableCell>
+                  <TableCell><LanguageBadges languages={a.languages} /></TableCell>
                   <TableCell>{formatDateTime(a.deadlineAt)}</TableCell>
                   <TableCell className="text-right">{a.testCaseCount}</TableCell>
                   <TableCell className="text-right">{a.submissionCount}</TableCell>

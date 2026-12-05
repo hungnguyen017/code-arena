@@ -74,10 +74,10 @@ export const assignments = pgTable("assignments", {
   code: text("code").notNull().unique(),
   title: text("title").notNull(),
   statementMd: text("statement_md").notNull(),
-  language: languageEnum("language").notNull(),
+  /** Ngôn ngữ SV được chọn (mỗi bài nộp mang ngôn ngữ riêng). Code khung = templateFor(signature, language). */
+  languages: languageEnum("languages").array().notNull(),
   /** FunctionSignature (packages/shared/src/signature.ts). Null = bài cũ kiểu stdin/stdout (không còn hỗ trợ). */
   signature: jsonb("signature"),
-  templateCode: text("template_code"),
   referenceSolution: text("reference_solution"),
   timeLimitMs: integer("time_limit_ms").notNull().default(2000),
   memoryLimitMb: integer("memory_limit_mb").notNull().default(256),
@@ -181,6 +181,13 @@ export const similarityScans = pgTable("similarity_scans", {
   assignmentId: uuid("assignment_id")
     .notNull()
     .references(() => assignments.id, { onDelete: "cascade" }),
+  /**
+   * Một lần quét (workflow chấm/quét) tạo một scan cho mỗi ngôn ngữ (API Nhóm 1.1 nhận một ngôn ngữ / scan);
+   * các scan cùng lần quét có chung batch_id.
+   */
+  batchId: uuid("batch_id").notNull(),
+  /** Ngôn ngữ của các bài nộp trong scan này. */
+  language: languageEnum("language").notNull(),
   externalScanId: text("external_scan_id"),
   status: text("status").notNull(),
   requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),

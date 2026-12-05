@@ -104,17 +104,16 @@ export async function loadDataset(db: Db, env: Env, opts: { submissionIds?: stri
     gtBySub.set(g.submissionId, m);
   }
 
-  // Lần quét 'done' mới nhất của từng bài tập → kết quả cho các bài trong bộ dữ liệu.
-  const latestDone = new Map<string, string>();
+  // Scan 'done' mới nhất của từng (bài tập, ngôn ngữ) — mỗi ngôn ngữ quét riêng → kết quả cho các bài trong bộ dữ liệu.
+  const scanIds: string[] = [];
   if (aIds.length) {
     const scans = await db
-      .selectDistinctOn([similarityScans.assignmentId], { id: similarityScans.id, assignmentId: similarityScans.assignmentId })
+      .selectDistinctOn([similarityScans.assignmentId, similarityScans.language], { id: similarityScans.id })
       .from(similarityScans)
       .where(and(inArray(similarityScans.assignmentId, aIds), eq(similarityScans.status, "done")))
-      .orderBy(similarityScans.assignmentId, desc(similarityScans.requestedAt), desc(similarityScans.id));
-    for (const s of scans) latestDone.set(s.assignmentId, s.id);
+      .orderBy(similarityScans.assignmentId, similarityScans.language, desc(similarityScans.requestedAt), desc(similarityScans.id));
+    scanIds.push(...scans.map((s) => s.id));
   }
-  const scanIds = [...latestDone.values()];
   const simRows =
     scanIds.length && subIds.length
       ? await db
@@ -179,7 +178,7 @@ export async function loadDataset(db: Db, env: Env, opts: { submissionIds?: stri
     id: a.id,
     code: a.code,
     title: a.title,
-    language: a.language,
+    languages: a.languages,
     rubric: rubricByAssignment.get(a.id) ?? [],
     itemCount: counts.get(a.id)?.n ?? 0,
     groundTruthCount: counts.get(a.id)?.gt ?? 0,

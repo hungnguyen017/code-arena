@@ -1,8 +1,10 @@
 {
   "code": "EXP-PY-PAIRS",
   "title": "Đếm cặp có tổng bằng K",
-  "statementMd": "## Đếm cặp có tổng bằng K\n\nViết hàm `count_pairs(nums, k)` nhận vào dãy số nguyên `nums` gồm $n$ phần tử và số nguyên `k`, **trả về số cặp chỉ số** $(i, j)$ với $0 \\le i < j < n$ sao cho `nums[i] + nums[j] == k`.\n\n```python\ndef count_pairs(nums: list[int], k: int) -> int\n```\n\n### Ràng buộc\n- $1 \\le n \\le 10^5$, $|nums_i| \\le 10^9$, $|k| \\le 2 \\cdot 10^9$.\n- Đáp án có thể vượt quá $2^{31}$ (kiểu trả về là `long`).\n\n### Ví dụ\n| Lời gọi | Trả về |\n|---|---|\n| `count_pairs([1, 5, 7, 3, 5, 3], 8)` | `5` |\n| `count_pairs([1, 1, 1, 1], 2)` | `6` |\n\nGiải thích ví dụ 1: cặp (1, 7) và bốn cặp (5, 3) ở các vị trí (1,3), (1,5), (3,4), (4,5).\n\n### Lưu ý\n- Các phần tử có thể trùng nhau, có thể âm.\n- Chỉ viết hàm, không đọc input hay in kết quả — hệ thống tự gọi hàm với từng test.\n- Giới hạn thời gian 2 giây — duyệt mọi cặp $O(n^2)$ sẽ không kịp với $n = 10^5$.\n",
-  "language": "python",
+  "statementMd": "## Đếm cặp có tổng bằng K\n\nCho dãy số nguyên $nums$ gồm $n$ phần tử và số nguyên $k$. Hãy đếm **số cặp chỉ số** $(i, j)$ với $0 \\le i < j < n$ sao cho $nums_i + nums_j = k$.\n\n### Ràng buộc\n- $1 \\le n \\le 10^5$, $|nums_i| \\le 10^9$, $|k| \\le 2 \\cdot 10^9$.\n- Đáp án có thể vượt quá $2^{31}$.\n\n### Lưu ý\n- Các phần tử có thể trùng nhau, có thể âm.\n- Giới hạn thời gian 2 giây — duyệt mọi cặp $O(n^2)$ sẽ không kịp với $n = 10^5$.\n",
+  "languages": [
+    "python"
+  ],
   "signature": {
     "functionName": "count_pairs",
     "params": [
@@ -17,7 +19,6 @@
     ],
     "returnType": "long"
   },
-  "templateCode": "def count_pairs(nums: list[int], k: int) -> int:\n    # Viết code ở đây\n    pass\n",
   "referenceSolution": "def count_pairs(nums: list[int], k: int) -> int:\n    # freq[v] = số lần giá trị v đã xuất hiện ở bên trái phần tử đang xét\n    freq = {}\n    answer = 0\n    for x in nums:\n        answer += freq.get(k - x, 0)\n        freq[x] = freq.get(x, 0) + 1\n    return answer\n",
   "timeLimitMs": 2000,
   "memoryLimitMb": 256,

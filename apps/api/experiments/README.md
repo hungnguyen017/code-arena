@@ -69,6 +69,7 @@ npx esbuild apps/api/scripts/seed-dataset.ts --bundle --platform=node --format=e
   --outfile=/tmp/seed-dataset.mjs --log-level=warning
 node /tmp/seed-dataset.mjs                 # nạp (idempotent: bài đã có thì dùng lại)
 node /tmp/seed-dataset.mjs --scan-only     # chỉ quét trùng lặp lại + in bảng tổng hợp
+node /tmp/seed-dataset.mjs --update-meta   # chỉ cập nhật đề/ngôn ngữ/chữ ký (PUT, giữ id test + rubric; không chấm lại)
 node /tmp/seed-dataset.mjs --reset         # xoá EXP-* + SV giả lập rồi nạp lại từ đầu
 node /tmp/seed-dataset.mjs --reset --only EXP-CPP-PRIMES   # nạp lại riêng một bài
 ```
@@ -78,6 +79,8 @@ và `TEACHER_SESSION` (cookie phiên GV, mặc định `tk_tw_check`).
 
 Các bước script thực hiện:
 1. Tạo bài tập qua `POST /api/assignments` bằng phiên GV (gửi nguyên `assignment.json`, gồm cả `signature`).
+   `statementMd` chỉ mô tả bài toán + ràng buộc (không code, không mục ví dụ — ví dụ hiển thị từ test mẫu);
+   `languages` = đúng một ngôn ngữ (mọi bài nộp của đề cùng ngôn ngữ); code khung = `templateFor(signature, language)`.
 2. Tạo SV giả lập (`exp-sv01@dataset.local` …) và một phiên tạm cho mỗi SV.
 3. Từng SV nộp bài (chỉ gồm hàm) qua `POST /api/assignments/:id/submissions`; backend ghép driver rồi chấm. Bài được nộp tuần tự, cách nhau khoảng 1 s,
    và script chờ chấm xong mới nộp bài tiếp theo. Sau đó script so verdict với `expectedVerdict`.

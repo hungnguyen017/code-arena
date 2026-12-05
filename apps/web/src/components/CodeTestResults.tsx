@@ -1,4 +1,4 @@
-import { formatCall, type FunctionSignature, type TestRunView } from "@code-arena/shared";
+import { formatInput, type FunctionSignature, type TestRunView } from "@code-arena/shared";
 import { ChevronDown, CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -60,9 +60,9 @@ function TestRow({ t, signature }: { t: TestRunView; signature?: FunctionSignatu
             <TableRow className="hover:bg-transparent">
               <TableCell colSpan={6}>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Block label={signature ? "Lời gọi hàm" : "Input"} text={t.input === undefined ? undefined : signature ? formatCall(signature, t.input, 500) : t.input} />
-                  <Block label="Kết quả trả về" text={t.stdout} />
-                  <Block label="Kết quả mong đợi" text={t.expectedOutput} />
+                  <Block label="Input" text={t.input === undefined ? undefined : signature ? formatInput(signature, t.input, 500) : t.input} />
+                  <Block label="Output" text={t.stdout} />
+                  <Block label="Expected" text={t.expectedOutput} />
                   {t.stderr ? <Block label="Output in ra / lỗi" text={t.stderr} /> : null}
                 </div>
               </TableCell>
@@ -74,7 +74,7 @@ function TestRow({ t, signature }: { t: TestRunView; signature?: FunctionSignatu
   );
 }
 
-/** Bảng kết quả từng test, bấm "Chi tiết" để xem lời gọi hàm, giá trị trả về, kết quả mong đợi và output in ra. */
+/** Bảng kết quả từng test, bấm "Chi tiết" để xem Input, Output, Expected và output in ra. */
 export function CodeTestTable({ tests, signature }: { tests: TestRunView[]; signature?: FunctionSignature }) {
   return (
     <Table>

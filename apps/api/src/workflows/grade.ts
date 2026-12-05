@@ -1,4 +1,4 @@
-import { PLAN_BY_PROMPT, type SimilarityScanRequest } from "@code-arena/shared";
+import { PLAN_BY_PROMPT, templateFor, type Language, type SimilarityScanRequest } from "@code-arena/shared";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -9,6 +9,7 @@ import { buildGradingContext, GradingContextError } from "../grading/context";
 import { recordGrading, saveSimilarityResults } from "../grading/persist";
 import { latestJudgedSubmissions } from "../grading/queries";
 import { getSettings } from "../lib/settings";
+import { parseSignature } from "../sandbox/function";
 import { createSimilarityClient, SimilarityError } from "../similarity";
 
 export type GradeParams = {
@@ -27,7 +28,8 @@ const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 /**
  * Chấm cả bài tập:
- *  start → scan-create → (sleep + scan-poll-N)* → grade-<submissionId>* → finish.
+ *  start → scan-create-<lang>* → (sleep + scan-poll-<lang>-N*)* → grade-<submissionId>* → finish.
+ * Nhóm 1.1 nhận một ngôn ngữ / scan: mỗi ngôn ngữ có bài nộp được quét riêng (chung batch_id).
  * Quét trùng lặp (Nhóm 1.1) lỗi/hết giờ không chặn việc chấm: AI chấm không có dữ liệu trùng lặp.
  * Mỗi step tự mở/đóng kết nối DB, idempotent và chỉ trả JSON nhỏ.
  */
@@ -68,7 +70,7 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
         const a = await db.query.assignments.findFirst({ where: eq(assignments.id, assignmentId), columns: { id: true } });
         if (!a) return null;
         if (!scanOnly) await db.update(assignments).set({ gradingStatus: "grading" }).where(eq(assignments.id, assignmentId));
-        const subs = await latestJudgedSubmissions(db, assignmentId);
+        let ids = (await latestJudgedSubmissions(db, assignmentId)).map((s) => s.id);
         if (scanOnly) {
           // Bộ dữ liệu: quét cả các bài trong dataset_items (có thể không phải bài mới nhất của SV giả lập).
           const items = await db
@@ -76,12 +78,27 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
             .from(datasetItems)
             .innerJoin(submissions, eq(submissions.id, datasetItems.submissionId))
             .where(and(eq(submissions.assignmentId, assignmentId), eq(submissions.status, "judged")));
-          const ids = [...new Set([...subs.map((s) => s.id), ...items.map((s) => s.id)])];
-          const sim = await getSettings(db, this.env, "similarity");
-          return { submissionIds: ids, pollIntervalSec: sim.pollIntervalSec, timeoutMin: sim.timeoutMin };
+          ids = [...new Set([...ids, ...items.map((s) => s.id)])];
+        }
+        // API Nhóm 1.1 nhận một ngôn ngữ / scan → nhóm bài theo ngôn ngữ (bài C++ chỉ so với bài C++).
+        const langs = ids.length
+          ? await db.select({ id: submissions.id, language: submissions.language }).from(submissions).where(inArray(submissions.id, ids))
+          : [];
+        const langOf = new Map(langs.map((r) => [r.id, r.language]));
+        const groups = new Map<Language, string[]>();
+        for (const id of ids) {
+          const l = langOf.get(id);
+          if (l) groups.set(l, [...(groups.get(l) ?? []), id]);
         }
         const sim = await getSettings(db, this.env, "similarity");
-        return { submissionIds: subs.map((s) => s.id), pollIntervalSec: sim.pollIntervalSec, timeoutMin: sim.timeoutMin };
+        return {
+          submissionIds: ids,
+          // Các scan của lần chạy này có chung batch_id (sinh trong step → ổn định khi workflow chạy lại).
+          batchId: crypto.randomUUID(),
+          groups: [...groups.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([language, submissionIds]) => ({ language, submissionIds })),
+          pollIntervalSec: sim.pollIntervalSec,
+          timeoutMin: sim.timeoutMin,
+        };
       }),
     );
     if (!start) return { ok: false, reason: "assignment_not_found" };
@@ -91,72 +108,86 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
       return { ok: true, graded: 0, total: 0 };
     }
 
-    // ---------- Nhóm 1.1 ----------
-    let scan: { scanId: string | null; ok: boolean; error?: string };
-    try {
-      scan = await step.do(
-        "scan-create",
-        { retries: { limit: 3, delay: "5 seconds", backoff: "exponential" }, timeout: "2 minutes" },
-        async () => this.withDb((db) => this.createScan(db, assignmentId, start.submissionIds)),
-      );
-    } catch (err) {
-      const error = errMsg(err);
-      console.warn(`grade ${assignmentId}: scan-create failed`, error);
-      scan = await step.do("scan-create-failed", async () =>
-        this.withDb(async (db) => {
-          const [row] = await db
-            .insert(similarityScans)
-            .values({ assignmentId, status: "failed", completedAt: sql`now()`, raw: { error } })
-            .returning({ id: similarityScans.id });
-          return { scanId: row!.id, ok: false, error };
-        }),
-      );
+    // ---------- Nhóm 1.1: một scan / ngôn ngữ ----------
+    const { batchId } = start;
+    const pending: { language: Language; scanId: string }[] = [];
+    for (const g of start.groups) {
+      let scan: { scanId: string | null; ok: boolean; error?: string };
+      try {
+        scan = await step.do(
+          `scan-create-${g.language}`,
+          { retries: { limit: 3, delay: "5 seconds", backoff: "exponential" }, timeout: "2 minutes" },
+          async () => this.withDb((db) => this.createScan(db, assignmentId, batchId, g.language, g.submissionIds)),
+        );
+      } catch (err) {
+        const error = errMsg(err);
+        console.warn(`grade ${assignmentId}: scan-create-${g.language} failed`, error);
+        scan = await step.do(`scan-create-failed-${g.language}`, async () =>
+          this.withDb(async (db) => {
+            const [row] = await db
+              .insert(similarityScans)
+              .values({ assignmentId, batchId, language: g.language, status: "failed", completedAt: sql`now()`, raw: { error } })
+              .returning({ id: similarityScans.id });
+            return { scanId: row!.id, ok: false, error };
+          }),
+        );
+      }
+      if (scan.ok && scan.scanId) pending.push({ language: g.language, scanId: scan.scanId });
     }
 
-    let similarityScanId: string | null = null;
-    if (scan.ok && scan.scanId) {
-      const scanId = scan.scanId;
+    // Poll song song mọi scan còn 'processing' (mỗi lượt: chờ rồi hỏi từng scan).
+    const final = new Map<string, string>(pending.map((p) => [p.scanId, "processing"]));
+    if (pending.length) {
       const timeoutSec = start.timeoutMin * 60;
-      const interval = Math.max(start.pollIntervalSec, Math.ceil(timeoutSec / MAX_POLLS));
+      const interval = Math.max(start.pollIntervalSec, Math.ceil((timeoutSec * pending.length) / MAX_POLLS));
       const maxPolls = Math.max(1, Math.ceil(timeoutSec / interval));
-      let final: string = "processing";
-      for (let i = 1; i <= maxPolls && final === "processing"; i++) {
+      for (let i = 1; i <= maxPolls && pending.some((p) => final.get(p.scanId) === "processing"); i++) {
         await step.sleep(`scan-wait-${i}`, `${interval} seconds`);
-        try {
-          final = await step.do(
-            `scan-poll-${i}`,
-            { retries: { limit: 2, delay: "2 seconds" }, timeout: "1 minute" },
-            async () => this.withDb((db) => this.pollScan(db, assignmentId, scanId)),
-          );
-        } catch (err) {
-          // Lỗi tạm thời (mạng/5xx…): thử lại ở lượt poll sau.
-          console.warn(`grade ${assignmentId}: scan-poll-${i} failed`, errMsg(err));
+        for (const p of pending) {
+          if (final.get(p.scanId) !== "processing") continue;
+          try {
+            final.set(
+              p.scanId,
+              await step.do(
+                `scan-poll-${p.language}-${i}`,
+                { retries: { limit: 2, delay: "2 seconds" }, timeout: "1 minute" },
+                async () => this.withDb((db) => this.pollScan(db, assignmentId, p.scanId)),
+              ),
+            );
+          } catch (err) {
+            // Lỗi tạm thời (mạng/5xx…): thử lại ở lượt poll sau.
+            console.warn(`grade ${assignmentId}: scan-poll-${p.language}-${i} failed`, errMsg(err));
+          }
         }
       }
-      if (final === "done") similarityScanId = scanId;
-      else if (final === "processing") {
-        await step.do("scan-timeout", async () =>
+      for (const p of pending) {
+        if (final.get(p.scanId) !== "processing") continue;
+        await step.do(`scan-timeout-${p.language}`, async () =>
           this.withDb(async (db) => {
             await db
               .update(similarityScans)
               .set({ status: "timeout", completedAt: sql`now()` })
-              .where(eq(similarityScans.id, scanId));
+              .where(eq(similarityScans.id, p.scanId));
             return true;
           }),
         );
       }
     }
+    const doneLanguages = pending.filter((p) => final.get(p.scanId) === "done").map((p) => p.language);
+    const similarity = doneLanguages.length > 0;
 
-    if (scanOnly) return { ok: true, scanOnly: true, similarity: similarityScanId !== null, total: start.submissionIds.length };
+    if (scanOnly) return { ok: true, scanOnly: true, similarity, doneLanguages, total: start.submissionIds.length };
 
     // ---------- AI chấm từng bài ----------
+    // Kết quả trùng lặp của từng bài = scan 'done' cùng batch, cùng ngôn ngữ (không có → chấm không có dữ liệu trùng lặp).
+    const simBatch = similarity ? batchId : null;
     let graded = 0;
     for (const submissionId of start.submissionIds) {
       try {
         const r = await step.do(
           `grade-${submissionId}`,
           { retries: { limit: 2, delay: "10 seconds", backoff: "exponential" }, timeout: "10 minutes" },
-          async () => this.gradeOne(submissionId, similarityScanId),
+          async () => this.gradeOne(submissionId, simBatch),
         );
         if (r.graded) graded++;
       } catch (err) {
@@ -165,20 +196,27 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
     }
 
     await step.do("finish", async () => this.setStatus(assignmentId, "graded"));
-    return { ok: true, graded, total: start.submissionIds.length, similarity: similarityScanId !== null };
+    return { ok: true, graded, total: start.submissionIds.length, similarity, doneLanguages };
   }
 
-  private async createScan(db: Db, assignmentId: string, submissionIds: string[]) {
+  private async createScan(db: Db, assignmentId: string, batchId: string, language: Language, submissionIds: string[]) {
     const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, assignmentId) });
     if (!assignment) throw new NonRetryableError("assignment not found");
+    // Idempotent khi step chạy lại sau khi đã ghi DB.
+    const existing = await db.query.similarityScans.findFirst({
+      where: and(eq(similarityScans.batchId, batchId), eq(similarityScans.language, language)),
+    });
+    if (existing) return { scanId: existing.id, ok: existing.status !== "failed" };
     const subs = await db
       .select({ id: submissions.id, studentId: submissions.studentId, sourceCode: submissions.sourceCode })
       .from(submissions)
       .where(inArray(submissions.id, submissionIds));
+    const signature = parseSignature(assignment.signature);
     const req: SimilarityScanRequest = {
       assignment_id: assignment.id,
-      language: assignment.language,
-      template_code: assignment.templateCode ?? "",
+      language,
+      // Code khung SV nhận được (Nhóm 1.1 bỏ qua phần trùng với nó).
+      template_code: signature ? templateFor(signature, language) : "",
       submissions: subs.map((s) => ({ submission_id: s.id, student_id: s.studentId, source_code: s.sourceCode })),
     };
     const cfg = await getSettings(db, this.env, "similarity");
@@ -187,7 +225,7 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
       const accepted = await client.createScan(req);
       const [row] = await db
         .insert(similarityScans)
-        .values({ assignmentId, externalScanId: accepted.scan_id, status: "processing" })
+        .values({ assignmentId, batchId, language, externalScanId: accepted.scan_id, status: "processing" })
         .returning({ id: similarityScans.id });
       return { scanId: row!.id, ok: true };
     } catch (err) {
@@ -195,7 +233,7 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
         // Cấu hình sai: thử lại vô ích → ghi nhận và chấm tiếp không có dữ liệu trùng lặp.
         const [row] = await db
           .insert(similarityScans)
-          .values({ assignmentId, status: "failed", completedAt: sql`now()`, raw: { error: `config: ${err.message}` } })
+          .values({ assignmentId, batchId, language, status: "failed", completedAt: sql`now()`, raw: { error: `config: ${err.message}` } })
           .returning({ id: similarityScans.id });
         return { scanId: row!.id, ok: false, error: err.message };
       }
@@ -225,7 +263,7 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
     return "processing";
   }
 
-  private async gradeOne(submissionId: string, scanId: string | null) {
+  private async gradeOne(submissionId: string, batchId: string | null) {
     return this.withDb(async (db) => {
       const llm = await getSettings(db, this.env, "llm");
       const plagiarism = await getSettings(db, this.env, "plagiarism");
@@ -234,7 +272,7 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
 
       let ctx;
       try {
-        ctx = await buildGradingContext(db, submissionId, { plagiarism }, { scanId });
+        ctx = await buildGradingContext(db, submissionId, { plagiarism }, { batchId });
       } catch (err) {
         if (err instanceof GradingContextError) return { graded: false, error: err.message };
         throw err;

@@ -1,10 +1,11 @@
-import { VALUE_TYPE_LABEL, signatureLine, templateFor, valueTypeSchema, type FunctionSignature, type Language, type ValueType } from "@code-arena/shared";
-import { ArrowDown, ArrowUp, FileCode2, Info, Plus, Trash2 } from "lucide-react";
+import { VALUE_TYPE_LABEL, functionSignatureSchema, templateFor, valueTypeSchema, type FunctionSignature, type Language, type ValueType } from "@code-arena/shared";
+import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export const DEFAULT_SIGNATURE: FunctionSignature = {
@@ -33,12 +34,11 @@ function TypeSelect({ value, onChange, id, label }: { value: ValueType; onChange
 
 /** Card khai báo chữ ký hàm sinh viên cần viết. */
 export function SignatureEditor({
-  value, language, onChange, onGenerateTemplate,
+  value, languages, onChange,
 }: {
   value: FunctionSignature;
-  language: Language;
+  languages: Language[];
   onChange: (s: FunctionSignature) => void;
-  onGenerateTemplate: (code: string) => void;
 }) {
   const set = (p: Partial<FunctionSignature>) => onChange({ ...value, ...p });
   const setParam = (i: number, p: Partial<FunctionSignature["params"][number]>) =>
@@ -96,15 +96,21 @@ export function SignatureEditor({
           <Label htmlFor="fn-ret">Kiểu trả về</Label>
           <TypeSelect id="fn-ret" value={value.returnType} label="Kiểu trả về" onChange={(t) => set({ returnType: t })} />
         </div>
-        <div className="flex flex-col gap-2">
-          <Label>Xem trước ({language === "cpp" ? "C++" : "Python"})</Label>
-          <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-[13px]">{signatureLine(value, language)}</pre>
-        </div>
-        <div>
-          <Button type="button" variant="outline" onClick={() => onGenerateTemplate(templateFor(value, language))}>
-            <FileCode2 />Tạo code khung từ chữ ký
-          </Button>
-        </div>
+        {languages.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <Label>Code khung sinh viên thấy (tự sinh từ chữ ký)</Label>
+            <Tabs defaultValue={languages[0]} key={languages.join(",")}>
+              <TabsList>
+                {languages.map((l) => <TabsTrigger key={l} value={l}>{l === "cpp" ? "C++" : "Python"}</TabsTrigger>)}
+              </TabsList>
+              {languages.map((l) => (
+                <TabsContent key={l} value={l}>
+                  <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-[13px]">{functionSignatureSchema.safeParse(value).success ? templateFor(value, l) : "(chữ ký chưa hợp lệ)"}</pre>
+                </TabsContent>
+              ))}
+            </Tabs>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

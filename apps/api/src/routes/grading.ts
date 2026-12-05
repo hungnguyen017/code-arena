@@ -12,11 +12,12 @@ import { requireTeacher } from "../auth/session";
 import { assignments, grades, submissions } from "../db/schema";
 import { gradeViewForViewer, loadGradeViews } from "../grading/gradeView";
 import {
-  latestScan,
+  latestScanBatch,
   latestSubmissions,
   loadRubric,
   plagiarismRuleFor,
-  similarityByScan,
+  similarityByScans,
+  summarizeScans,
 } from "../grading/queries";
 import { startGrading } from "../grading/start";
 import { getSettings } from "../lib/settings";
@@ -59,12 +60,11 @@ gradingRoutes.get("/assignments/:id/grading", async (c) => {
   const graded = judgedIds.length
     ? ((await db.select({ n: count() }).from(grades).where(inArray(grades.submissionId, judgedIds)))[0]?.n ?? 0)
     : 0;
-  const scan = await latestScan(db, id);
+  // Lần quét gần nhất có thể gồm nhiều scan (mỗi ngôn ngữ một scan) → tóm tắt thành một trạng thái.
+  const scans = await latestScanBatch(db, id);
   return c.json<AssignmentGradingState>({
     gradingStatus: a.gradingStatus,
-    scan: scan
-      ? { status: scan.status, requestedAt: scan.requestedAt.toISOString(), completedAt: scan.completedAt?.toISOString() ?? null }
-      : null,
+    scan: summarizeScans(scans),
     graded,
     total: judgedIds.length,
   });
@@ -81,8 +81,12 @@ gradingRoutes.get("/assignments/:id/gradebook", async (c) => {
   const latest = await latestSubmissions(db, id);
   const ids = latest.map((s) => s.id);
   const rubric = await loadRubric(db, id);
-  const scan = await latestScan(db, id);
-  const sims = scan ? await similarityByScan(db, scan.id, ids) : new Map();
+  const scans = await latestScanBatch(db, id);
+  const sims = await similarityByScans(
+    db,
+    scans.filter((s) => s.status === "done").map((s) => s.id),
+    ids,
+  );
   const rule = await plagiarismRuleFor(db, id, await getSettings(db, c.env, "plagiarism"));
   const views = await loadGradeViews(db, ids, rubric);
 

@@ -211,6 +211,20 @@ export function formatCall(sig: FunctionSignature, input: string, maxLen = 200):
   return call.length > maxLen ? `${call.slice(0, maxLen - 1)}…` : call;
 }
 
+/** Input kiểu LeetCode: `a = 1, b = 2` / `nums = [2,7,11,15], target = 9`. Input lỗi → trả nguyên input. */
+export function formatInput(sig: FunctionSignature, input: string, maxLen = 2000): string {
+  let args: unknown[];
+  try {
+    const parsed = JSON.parse(input);
+    if (!Array.isArray(parsed)) return input;
+    args = parsed;
+  } catch {
+    return input;
+  }
+  const s = sig.params.map((p, i) => `${p.name} = ${JSON.stringify(args[i])}`).join(", ");
+  return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
+}
+
 /** Code khung mặc định cho sinh viên. */
 export function templateFor(sig: FunctionSignature, language: "cpp" | "python"): string {
   if (language === "python") {

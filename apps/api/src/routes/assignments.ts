@@ -1,7 +1,6 @@
 import {
   assignmentInputSchema,
   normalizeTestCase,
-  templateFor,
   type FunctionSignature,
   type AssignmentDetail,
   type AssignmentInput,
@@ -44,10 +43,9 @@ async function loadDetail(db: Db, id: string, teacher: boolean): Promise<Assignm
     code: a.code,
     title: a.title,
     statementMd: a.statementMd,
-    language: a.language,
+    languages: a.languages,
     // null = bài cũ kiểu stdin/stdout (không còn chấm được) — xem LEGACY_ASSIGNMENT_MESSAGE.
     signature: parseSignature(a.signature) as FunctionSignature,
-    templateCode: a.templateCode,
     referenceSolution: teacher ? a.referenceSolution : null,
     timeLimitMs: a.timeLimitMs,
     memoryLimitMb: a.memoryLimitMb,
@@ -119,7 +117,7 @@ assignmentRoutes.get("/", async (c) => {
         id: a.id,
         code: a.code,
         title: a.title,
-        language: a.language,
+        languages: a.languages,
         deadlineAt: a.deadlineAt?.toISOString() ?? null,
         gradingStatus: a.gradingStatus,
         testCaseCount: tcMap.get(a.id) ?? 0,
@@ -182,10 +180,9 @@ function assignmentFields(input: AssignmentInput) {
     code: input.code,
     title: input.title,
     statementMd: input.statementMd,
-    language: input.language,
+    // Giữ thứ tự GV chọn (ngôn ngữ đầu = mặc định trong editor). Code khung luôn = templateFor(signature, language).
+    languages: input.languages,
     signature: input.signature,
-    // Không nhập code khung → sinh từ chữ ký hàm.
-    templateCode: input.templateCode?.trim() ? input.templateCode : templateFor(input.signature, input.language),
     referenceSolution: input.referenceSolution,
     timeLimitMs: input.timeLimitMs,
     memoryLimitMb: input.memoryLimitMb,

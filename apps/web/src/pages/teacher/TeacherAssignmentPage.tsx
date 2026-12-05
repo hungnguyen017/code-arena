@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { formatCall, signatureLine, type AssignmentDetail, type AssignmentGradingState, type GradebookRow, type SubmissionListItem } from "@code-arena/shared";
+import { formatInput, signatureLine, type AssignmentDetail, type AssignmentGradingState, type GradebookRow, type SubmissionListItem } from "@code-arena/shared";
 import { Gradebook } from "@/components/grading/Gradebook";
 import { GradeButton, GradingProgress } from "@/components/grading/GradingControl";
 import { GradingBadge } from "@/components/teacher/GradingBadge";
+import { LanguageBadges } from "@/components/LanguageBadges";
 import { Markdown } from "@/components/Markdown";
 import { SubmissionStatusBadge } from "@/components/VerdictBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -24,7 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
 import { isDatasetAssignment } from "../../lib/experimentsApi";
-import { LANGUAGE_LABEL, deleteAssignment, formatDateTime, getAssignment, getGradebook, getGradingState, listSubmissions, startGrading } from "../../lib/teacherApi";
+import { deleteAssignment, formatDateTime, getAssignment, getGradebook, getGradingState, listSubmissions, startGrading } from "../../lib/teacherApi";
 
 export function TeacherAssignmentPage() {
   const { id = "" } = useParams();
@@ -170,7 +171,7 @@ export function TeacherAssignmentPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:m-0">
-            <dt>Ngôn ngữ</dt><dd>{LANGUAGE_LABEL[a.language]}</dd>
+            <dt>Ngôn ngữ</dt><dd><LanguageBadges languages={a.languages} /></dd>
             <dt>Giới hạn</dt><dd>{a.timeLimitMs} ms, {a.memoryLimitMb} MB</dd>
             <dt>Hạn nộp</dt><dd>{formatDateTime(a.deadlineAt)}</dd>
             <dt>Test</dt><dd>{a.testCases.length} ({samples} mẫu, {hidden} ẩn)</dd>
@@ -189,14 +190,14 @@ export function TeacherAssignmentPage() {
           {a.signature && (
             <div className="flex flex-col gap-2">
               <h4 className="font-semibold">Hàm sinh viên cần viết</h4>
-              <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-[13px]">{signatureLine(a.signature, a.language)}</pre>
+              <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-[13px]">{a.languages.map((l) => signatureLine(a.signature!, l)).join("\n")}</pre>
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>#</TableHead>
                     <TableHead>Loại</TableHead>
-                    <TableHead>Lời gọi hàm</TableHead>
-                    <TableHead>Kết quả mong đợi</TableHead>
+                    <TableHead>Input</TableHead>
+                    <TableHead>Output</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -204,7 +205,7 @@ export function TeacherAssignmentPage() {
                     <TableRow key={t.id}>
                       <TableCell>{i + 1}</TableCell>
                       <TableCell>{t.isSample ? "Mẫu" : "Ẩn"}</TableCell>
-                      <TableCell className="max-w-96 truncate font-mono text-xs">{formatCall(a.signature!, t.input, 120)}</TableCell>
+                      <TableCell className="max-w-96 truncate font-mono text-xs">{formatInput(a.signature!, t.input, 120)}</TableCell>
                       <TableCell className="max-w-64 truncate font-mono text-xs">{t.expectedOutput.length > 120 ? `${t.expectedOutput.slice(0, 119)}…` : t.expectedOutput}</TableCell>
                     </TableRow>
                   ))}

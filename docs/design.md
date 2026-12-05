@@ -55,7 +55,14 @@ Chỉ còn một chế độ chấm: sinh viên **chỉ viết hàm** theo chữ
 - **Test case**: `input` = mảng JSON các đối số (vd `[[2,7,11,15], 9]`), `expected_output` = giá trị JSON trả về (vd `[0,1]`).
   Khi tạo/sửa bài, backend kiểm tra theo chữ ký (400 kèm lỗi từng test) và lưu dạng **canonical** `serializeValue`:
   JSON không khoảng trắng, double in 6 chữ số thập phân (`2.500000`, `-0` → `0.000000`, làm tròn như `toFixed(6)` của JS),
-  bool `true/false`, chuỗi escape như `JSON.stringify`. Code khung để trống → sinh bằng `templateFor(signature, language)`.
+  bool `true/false`, chuỗi escape như `JSON.stringify`.
+- **Ngôn ngữ**: mỗi bài tập cho phép một tập ngôn ngữ (`assignments.languages`, vd `{python,cpp}`). SV chọn C++ hoặc Python trong
+  editor; code khung luôn sinh bằng `templateFor(signature, language)` (không lưu). Mỗi bài nộp mang ngôn ngữ riêng
+  (`submissions.language`): `POST /assignments/:id/submissions` và `/run` nhận `{ language, sourceCode }`, ngôn ngữ ngoài
+  danh sách → 400 `language_not_allowed`. Chấm test, chỉ số code, quét trùng lặp và AI đều dùng ngôn ngữ của bài nộp.
+- **Đề bài** (`statement_md`) chỉ gồm mô tả bài toán + ràng buộc — **không** chứa code, chữ ký hay "viết hàm…".
+  Ví dụ do UI hiển thị từ test mẫu kiểu LeetCode (`Input: a = 1, b = 2` / `Output: 3`, `formatInput`). Prompt AI tự thêm
+  dòng "Sinh viên viết hàm `<signatureLine(signature, ngôn ngữ bài nộp)>`…".
 - **Driver** (`apps/api/src/sandbox/driver.ts`, `wrapWithDriver(language, signature, code)`): code gửi sandbox = code SV + driver;
   `submissions.source_code` vẫn là code gốc (chỉ số code, trùng lặp, AI đều dùng bản gốc). stdin của mỗi test = input canonical;
   driver in **duy nhất** `serializeValue(returnType, kết quả)` ra stdout, sandbox so khớp (checker `trim`).
@@ -79,9 +86,15 @@ Chỉ còn một chế độ chấm: sinh viên **chỉ viết hàm** theo chữ
 
 ### 3.2 Giảng viên kích hoạt chấm (hoặc hết hạn nộp)
 Workflow `GradeAssignment(assignmentId)`:
-1. `step: scan-request` — gửi bài nộp **mới nhất** của từng sinh viên sang `POST /api/v1/similarity/scans`, lưu `similarity_scans`.
-2. Vòng lặp: `step.sleep(4s)` → `step: scan-poll` cho đến `status = done` (timeout ~10 phút → chấm tiếp, đánh dấu "chưa có kết quả 1.1").
-3. `step: scan-save` — lưu `similarity_results`.
+1. `step: scan-create-<lang>` — API Nhóm 1.1 nhận **một ngôn ngữ / scan**: bài nộp **mới nhất** của từng sinh viên được nhóm theo
+   ngôn ngữ, mỗi nhóm một `POST /api/v1/similarity/scans` (`template_code = templateFor(signature, lang)`) → bài C++ chỉ so với
+   bài C++. Các scan của một lần chạy có chung `similarity_scans.batch_id` và cột `language`.
+2. Vòng lặp: `step.sleep` → `step: scan-poll-<lang>-N` cho từng scan còn `processing` cho đến `done`
+   (timeout → `timeout`, chấm tiếp không có dữ liệu 1.1 cho ngôn ngữ đó). Khi `done` lưu `similarity_results` trong cùng step.
+3. Đọc kết quả: chấm AI tìm kết quả của bài trong các scan `done` cùng `batch_id`; bảng điểm dùng lần quét gần nhất
+   (mọi scan cùng batch); `GET /assignments/:id/grading` tóm tắt các scan: status = tệ nhất (failed > timeout > processing > done),
+   requestedAt = sớm nhất, completedAt = muộn nhất (null nếu còn scan chưa xong). Bộ dữ liệu thực nghiệm dùng scan `done`
+   mới nhất theo (bài tập, ngôn ngữ).
 4. Với mỗi bài: `step: ai-grade:<submissionId>` → AI Harness (mục 5) → lưu `grading_runs` + `grades`.
    - Bài **bị gắn cờ** theo luật trong Settings (mục 8.2) → `grades.review_status = pending_review`, có `viva_questions`.
    - Ngược lại → `review_status = auto`.
@@ -104,9 +117,10 @@ settings         key(PK), value(jsonb), is_secret(bool), updated_by, updated_at
 
 assignment_settings  assignment_id(PK), plagiarism_rule(jsonb)   -- ghi đè luật gắn cờ (tuỳ chọn)
 
-assignments      id, code('BT01'), title, statement_md, language('cpp'|'python'),
+assignments      id, code('BT01'), title, statement_md,     -- đề chỉ mô tả bài toán + ràng buộc (không code)
+                 languages(language[]),                    -- ngôn ngữ SV được chọn; code khung = templateFor(signature, lang)
                  signature(jsonb),                         -- chữ ký hàm SV viết; null = bài cũ kiểu stdin (không còn chấm)
-                 template_code, reference_solution,        -- dùng để phát hiện lộ đáp án
+                 reference_solution,                       -- dùng để phát hiện lộ đáp án
                  time_limit_ms, memory_limit_mb, deadline_at,
                  grading_status('open'|'grading'|'graded'), created_by, created_at
 
@@ -116,7 +130,7 @@ test_cases       id, assignment_id, ord, input, expected_output,  -- input = m�
 
 rubric_criteria  id, assignment_id, ord, key('correctness'), name, description, max_points
 
-submissions      id, assignment_id, student_id, language, source_code,
+submissions      id, assignment_id, student_id, language, source_code,   -- language: ngôn ngữ SV chọn khi nộp
                  status('queued'|'running'|'judged'|'error'), created_at
 
 test_runs        id, submission_id, test_case_id,
@@ -126,7 +140,8 @@ test_runs        id, submission_id, test_case_id,
 code_metrics     submission_id(PK), loc, sloc, comment_lines, max_nesting_depth,
                  function_count, longest_function_lines, style_issues(jsonb)
 
-similarity_scans id, assignment_id, external_scan_id, status, requested_at, completed_at, raw(jsonb)
+similarity_scans id, assignment_id, batch_id, language,  -- một scan / ngôn ngữ; các scan cùng lần quét chung batch_id
+                 external_scan_id, status, requested_at, completed_at, raw(jsonb)
 
 similarity_results id, scan_id, submission_id, max_similarity, matched_with_submission_id,
                  matched_lines(jsonb), ai_explanation, risk_level, report_url

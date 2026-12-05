@@ -4,6 +4,7 @@ import { Flag, PenLine, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { VerdictBadge } from "@/components/VerdictBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { LanguageBadges } from "@/components/LanguageBadges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -95,7 +96,7 @@ export function DatasetTab({ data, onChange, reload }: { data: Dataset; onChange
                 <div className="flex flex-col gap-2">
                   <CardTitle>{a.code} - {a.title}</CardTitle>
                   <div className="flex flex-wrap gap-1.5">
-                    <Badge variant="outline">{a.language === "cpp" ? "C++" : "Python"}</Badge>
+                    <LanguageBadges languages={a.languages} variant="outline" />
                     {a.rubric.map((c) => <Badge key={c.id} variant="secondary">{c.name} ({c.maxPoints})</Badge>)}
                   </div>
                 </div>

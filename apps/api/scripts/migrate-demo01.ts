@@ -1,13 +1,13 @@
 /**
  * Chuyển bài DEMO01 ("Tổng hai số", Python) từ kiểu stdin/stdout sang kiểu "viết hàm":
  * chữ ký `solve(a: long, b: long) -> long`, test "1 2" → `[1,2]`, expected "3" → `3`.
- * Bài nộp cũ giữ nguyên (lịch sử). Chạy lại nhiều lần an toàn (bỏ qua nếu đã có signature).
+ * Bài nộp cũ giữ nguyên (lịch sử). Chạy lại nhiều lần an toàn (đã có signature → chỉ cập nhật đề + languages).
  *
  *   npx esbuild apps/api/scripts/migrate-demo01.ts --bundle --platform=node --format=esm \
  *     --outfile=/tmp/migrate-demo01.mjs --log-level=warning && \
  *   DATABASE_URL=postgres://codearena:codearena@localhost:5433/codearena node /tmp/migrate-demo01.mjs
  */
-import { normalizeTestCase, templateFor, type FunctionSignature } from "@code-arena/shared";
+import { normalizeTestCase, type FunctionSignature } from "@code-arena/shared";
 import postgres from "postgres";
 
 const url = process.env.DATABASE_URL ?? "postgres://codearena:codearena@localhost:5433/codearena";
@@ -22,23 +22,15 @@ const SIGNATURE: FunctionSignature = {
   returnType: "long",
 };
 
-const STATEMENT = `Viết hàm \`solve(a, b)\` trả về a + b.
-
-\`\`\`python
-def solve(a: int, b: int) -> int
-\`\`\`
+// Đề chỉ mô tả bài toán + ràng buộc (không code); ví dụ hiển thị từ test mẫu, code khung = templateFor(signature, ngôn ngữ SV chọn).
+const STATEMENT = `Cho hai số nguyên a và b. Hãy tính tổng a + b.
 
 ### Ràng buộc
-- a, b là số nguyên, |a|, |b| ≤ 10^9.
-
-### Ví dụ
-| Lời gọi | Trả về |
-|---|---|
-| \`solve(1, 2)\` | \`3\` |
-| \`solve(-5, 5)\` | \`0\` |
-
-Chỉ viết hàm (không đọc input, không in kết quả) — hệ thống tự gọi hàm với từng test.
+- a, b là số nguyên.
+- |a|, |b| ≤ 10^9.
 `;
+
+const LANGUAGES = ["python", "cpp"];
 
 const REFERENCE = "def solve(a, b):\n    return a + b\n";
 
@@ -46,7 +38,9 @@ try {
   const [a] = await sql<{ id: string; signature: unknown }[]>`select id, signature from assignments where code = 'DEMO01'`;
   if (!a) throw new Error("không tìm thấy bài DEMO01");
   if (a.signature) {
-    console.log("DEMO01 đã có signature — bỏ qua");
+    // Đã ở kiểu viết hàm → chỉ cập nhật đề + ngôn ngữ (không đụng test / bài nộp, không chấm lại).
+    await sql`update assignments set statement_md = ${STATEMENT}, languages = ${LANGUAGES}::language[] where id = ${a.id}`;
+    console.log(`DEMO01 (${a.id}): cập nhật đề (không code) + languages = ${LANGUAGES.join(", ")}`);
   } else {
     const tests = await sql<{ id: string; input: string; expected_output: string }[]>`
       select id, input, expected_output from test_cases where assignment_id = ${a.id} order by ord`;
@@ -60,7 +54,7 @@ try {
       await tx`update assignments set
           signature = ${tx.json(SIGNATURE)},
           statement_md = ${STATEMENT},
-          template_code = ${templateFor(SIGNATURE, "python")},
+          languages = ${LANGUAGES}::language[],
           reference_solution = ${REFERENCE}
         where id = ${a.id}`;
       for (const r of rows) await tx`update test_cases set input = ${r.input}, expected_output = ${r.expected} where id = ${r.id}`;
