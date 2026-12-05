@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { authRoutes } from "./auth/oauth";
 import { loadUser } from "./auth/session";
 import { createDb } from "./db/client";
+import { buildOpenApi, DOCS_HTML } from "./docs/openapi";
 import { startDueGradings } from "./grading/start";
 import { assignmentRoutes } from "./routes/assignments";
 import { experimentRoutes } from "./routes/experiments";
@@ -25,6 +26,14 @@ app.use("*", async (c, next) => {
   }
 });
 app.use("*", loadUser);
+
+// Tài liệu API (Swagger UI) — chỉ giảng viên.
+app.get("/docs", (c) => (c.var.user?.role === "teacher" ? c.html(DOCS_HTML) : c.redirect("/login")));
+app.get("/openapi.json", (c) => {
+  if (!c.var.user) return c.json({ error: "unauthenticated" }, 401);
+  if (c.var.user.role !== "teacher") return c.json({ error: "forbidden" }, 403);
+  return c.json(buildOpenApi(new URL(c.req.url).origin));
+});
 
 app.route("/auth", authRoutes);
 app.route("/settings", settingsRoutes);
