@@ -1,9 +1,10 @@
 import type { SubmissionDetail } from "@code-arena/shared";
-import { CircleAlert, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CircleAlert } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { CodeEditor } from "@/components/CodeEditor";
 import { CodeTestTable, CompileErrorBox } from "@/components/CodeTestResults";
+import { GradeCard, GradePlaceholder, type SimilarityInfo } from "@/components/grading/GradeCard";
 import { SubmissionStatusBadge } from "@/components/VerdictBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -12,17 +13,33 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { getSubmission } from "@/lib/studentApi";
+import { getGradebook } from "@/lib/teacherApi";
 
 export function SubmissionPage() {
   const { id = "" } = useParams();
   const [s, setS] = useState<SubmissionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const { me } = useAuth();
+  const isTeacher = me?.role === "teacher";
+  const [similarity, setSimilarity] = useState<SimilarityInfo | null>(null);
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+
+  useEffect(() => {
+    if (!isTeacher || !s?.grade?.plagiarismFlag) return;
+    getGradebook(s.assignmentId).then(
+      (rows) => setSimilarity(rows.find((r) => r.submission.id === s.id)?.similarity ?? null),
+      () => {},
+    );
+  }, [isTeacher, s?.id, s?.assignmentId, s?.grade?.plagiarismFlag, s?.grade?.gradingRunId]);
+
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
-    setS(null);
+    if (version === 0) setS(null);
     const load = async () => {
       try {
         const data = await getSubmission(id);
@@ -39,7 +56,7 @@ export function SubmissionPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, version]);
 
   if (error)
     return (
@@ -152,12 +169,17 @@ export function SubmissionPage() {
         <CardContent><CodeEditor value={s.sourceCode} language={s.language} readOnly height={420} /></CardContent>
       </Card>
 
-      <Card className="border-dashed bg-muted/40 shadow-none">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Sparkles className="size-4" />Nhận xét của AI</CardTitle>
-          <CardDescription>Nhận xét của AI — sẽ có sau khi giảng viên chấm.</CardDescription>
-        </CardHeader>
-      </Card>
+      {s.grade ? (
+        <GradeCard
+          grade={s.grade}
+          teacher={isTeacher}
+          submissionId={s.id}
+          similarity={similarity}
+          onChanged={reload}
+        />
+      ) : (
+        !isTeacher && <GradePlaceholder />
+      )}
     </div>
   );
 }
