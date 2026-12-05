@@ -23,7 +23,7 @@ const components: Components = {
   td: ({ node: _n, ...p }) => <TableCell {...(p as object)} />,
 };
 
-/** Render markdown an toàn (không bật HTML thô). */
+/** Render markdown safely (raw HTML is not enabled). */
 export function Markdown({ children }: { children: string }) {
   return (
     <div className="text-sm leading-relaxed">

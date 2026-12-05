@@ -1,24 +1,24 @@
 /**
- * Chỉ số tĩnh của mã nguồn (C++ / Python). Thuần TypeScript, không phụ thuộc, chạy được trong Workers.
+ * Static source-code metrics (C++ / Python). Pure TypeScript, no dependencies, runs in Workers.
  *
- * Định nghĩa:
- * - loc: số dòng của tệp (dấu xuống dòng cuối tệp không tạo thêm dòng; tệp rỗng = 0).
- * - sloc: số dòng có mã (không trống, không phải dòng chỉ có chú thích). Dòng chỉ có docstring
- *   (Python) tính là chú thích. Dòng #include/#define (C++) và dòng nằm trong chuỗi nhiều dòng tính là mã.
- * - commentLines: số dòng có chứa chú thích hoặc docstring (kể cả dòng mã có chú thích cuối dòng,
- *   và mọi dòng nằm trong chú thích khối).
- * - maxNestingDepth: độ sâu lồng tối đa của các khối điều khiển (if/elif/else, for, while, do, switch,
- *   try/except/catch/finally, with). Thân hàm/lớp KHÔNG tăng độ sâu; else/elif/else-if cùng độ sâu với if.
- *   Ví dụ hàm có for chứa if chứa while = 3. Python dựa vào thụt lề; C++ dựa vào dấu ngoặc nhọn và cả
- *   thân một câu lệnh không có ngoặc (`for (...) if (...) x++;` = 2). Lambda không tăng độ sâu.
- * - functionCount: Python: mọi `def` (kể cả phương thức, hàm lồng, async). C++: định nghĩa hàm có thân
- *   (hàm tự do, phương thức trong class/struct, `A::f(...) {`), không tính khai báo, lambda, câu lệnh điều khiển.
- * - longestFunctionLines: số dòng từ chữ ký đến hết thân của hàm dài nhất (0 nếu không có hàm).
- * - styleIssues (tối đa 50, sắp theo dòng): line_too_long (> 100 ký tự), trailing_whitespace,
- *   mixed_indentation, naming_convention (chỉ Python), short_identifier, deep_nesting (lồng > 3, mỗi hàm
- *   báo một lần), long_function (> 60 dòng).
+ * Definitions:
+ * - loc: number of lines in the file (a trailing newline does not add a line; empty file = 0).
+ * - sloc: number of lines with code (not blank, not comment-only). Docstring-only lines
+ *   (Python) count as comments. #include/#define lines (C++) and lines inside multi-line strings count as code.
+ * - commentLines: number of lines containing a comment or docstring (including code lines with a trailing comment,
+ *   and every line inside a block comment).
+ * - maxNestingDepth: maximum nesting depth of control blocks (if/elif/else, for, while, do, switch,
+ *   try/except/catch/finally, with). Function/class bodies do NOT increase depth; else/elif/else-if share the depth of if.
+ *   Example: a function with a for containing an if containing a while = 3. Python relies on indentation; C++ relies on braces and also
+ *   brace-less single-statement bodies (`for (...) if (...) x++;` = 2). Lambdas do not increase depth.
+ * - functionCount: Python: every `def` (including methods, nested functions, async). C++: function definitions with a body
+ *   (free functions, methods in class/struct, `A::f(...) {`); declarations, lambdas and control statements are not counted.
+ * - longestFunctionLines: number of lines from the signature to the end of the body of the longest function (0 if none).
+ * - styleIssues (at most 50, sorted by line): line_too_long (> 100 chars), trailing_whitespace,
+ *   mixed_indentation, naming_convention (Python only), short_identifier, deep_nesting (nesting > 3, once per
+ *   function), long_function (> 60 lines).
  *
- * Đây là phân tích heuristic (không phải parser đầy đủ); xem giới hạn trong scripts/metrics-check.ts.
+ * This is a heuristic analysis (not a full parser); see its limits in test/metrics.test.ts.
  */
 import type { CodeMetrics, Language, StyleIssue } from "@code-arena/shared";
 
@@ -28,11 +28,11 @@ const MAX_DEPTH = 3;
 const MAX_ISSUES = 50;
 
 interface Lexed {
-  /** Mã nguồn đã xoá chú thích, nội dung chuỗi (giữ dấu nháy) và dòng #directive (C++); cùng độ dài. */
+  /** Source with comments, string contents (quotes kept) and #directive lines (C++) removed; same length. */
   ana: string;
   hasCode: boolean[];
   hasComment: boolean[];
-  /** Dòng tiếp nối cấu trúc trước đó (trong chuỗi/chú thích khối/ngoặc/nối dòng) -> không phải đầu câu lệnh. */
+  /** Line continues a previous structure (inside string/block comment/brackets/line continuation) -> not the start of a statement. */
   cont: boolean[];
 }
 
@@ -245,7 +245,7 @@ function lexCpp(src: string, n: number): Lexed {
     }
     if (c === '"' || c === "'") {
       if (c === "'" && isIdChar(src.charAt(i - 1))) {
-        // dấu phân cách chữ số (1'000'000) nếu từ đứng trước bắt đầu bằng chữ số
+        // digit separator (1'000'000) if the preceding word starts with a digit
         let w = i - 1;
         while (w > 0 && isIdChar(src.charAt(w - 1))) w--;
         if (src.charAt(w) >= "0" && src.charAt(w) <= "9") {
@@ -288,7 +288,7 @@ function lexCpp(src: string, n: number): Lexed {
 
 // ---------------------------------------------------------------- shared helpers
 
-/** Tên một chữ cái bị coi là quá ngắn (chỉ báo các chữ dễ gây khó đọc; i j k n m x y z a b c d s t e u v w _ và chữ HOA hầu như được bỏ qua). */
+/** Single-letter names considered too short (only flags letters that hurt readability; i j k n m x y z a b c d s t e u v w _ and UPPERCASE are mostly ignored). */
 const SHORT_OK = new Set("ijknmxyzabcdstuvwe_".split(""));
 function isBadShort(name: string): boolean {
   if (name.length !== 1) return false;
@@ -381,7 +381,7 @@ function analyzePython(lx: Lexed, n: number, add: Add): { maxDepth: number; fns:
       const name = mDef[1] ?? "";
       if (CAMEL.test(name) && !/^__\w+__$/.test(name))
         add(ln, "naming_convention", `Hàm "${name}" nên đặt theo snake_case (${snake(name)})`);
-      // tham số
+      // parameters
       const open = lx.ana.indexOf("(", (offs[ln] ?? 0) + p + mDef[0].length - name.length);
       if (open >= 0) {
         let depth = 0;
@@ -575,7 +575,7 @@ function analyzeCpp(lx: Lexed, add: Add): { maxDepth: number; fns: FnInfo[] } {
       else if (c === "{") {
         const p = tk(j - 1);
         if (j > i && (p === ")" || p === "]" || p === "mutable" || p === "noexcept")) {
-          j = block(j + 1, depth, ctx) + 1; // thân lambda
+          j = block(j + 1, depth, ctx) + 1; // lambda body
         } else j = close(j) + 1;
         continue;
       }
@@ -639,17 +639,17 @@ function analyzeCpp(lx: Lexed, add: Add): { maxDepth: number; fns: FnInfo[] } {
       while (j < n && tk(j) !== ";" && !(tk(j) === ":" && tk(j + 1) !== ":" && tk(j - 1) !== ":")) j++;
       return tk(j) === ":" ? j + 1 : j;
     }
-    if (isId(i) && tk(i + 1) === ":" && tk(i + 2) !== ":" && !CPP_NONDECL.has(t)) return i + 2; // nhãn
+    if (isId(i) && tk(i + 1) === ":" && tk(i + 2) !== ":" && !CPP_NONDECL.has(t)) return i + 2; // label
     return simple(i, depth, ctx);
   };
 
-  /** Duyệt các câu lệnh đến '}' tương ứng; trả về chỉ số của '}' (hoặc n). */
+  /** Walks statements up to the matching '}'; returns the index of '}' (or n). */
   function block(i: number, depth: number, ctx: Ctx): number {
     while (i < n && tk(i) !== "}") i = stmt(i, depth, ctx);
     return i;
   }
 
-  // khai báo ở phạm vi toàn cục / namespace / class
+  // declarations at global / namespace / class scope
   const fns: FnInfo[] = [];
   let stmtStart = 0;
   let fnParen = -1;
@@ -783,7 +783,7 @@ export function computeMetrics(language: Language, source: string): CodeMetrics 
       else break;
       p++;
     }
-    if (p === line.length) continue; // dòng chỉ có khoảng trắng
+    if (p === line.length) continue; // whitespace-only line
     if (sp && tb) add(ln, "mixed_indentation", "Thụt lề trộn lẫn tab và dấu cách trên cùng một dòng");
     else if (tb) {
       if (firstTab < 0) firstTab = ln;

@@ -11,7 +11,6 @@ interface __BaseEnv_Env {
 	SETTINGS_ENC_KEY: string;
 	JUDGE_WORKFLOW: Workflow<Parameters<import("./src/index").JudgeSubmissionWorkflow['run']>[0]['payload']>;
 	GRADE_WORKFLOW: Workflow<Parameters<import("./src/index").GradeAssignmentWorkflow['run']>[0]['payload']>;
-	EXPERIMENT_WORKFLOW: Workflow<Parameters<import("./src/index").ExperimentWorkflow['run']>[0]['payload']>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

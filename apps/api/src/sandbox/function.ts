@@ -2,19 +2,19 @@ import { functionSignatureSchema, type FunctionSignature } from "@code-arena/sha
 import { allCompileError, applyDriverVerdicts, driverPrecheck, explainCompileError, wrapWithDriver } from "./driver";
 import type { Language, RunTestsResult, SandboxLimits, SandboxRunner, SandboxTest } from "./types";
 
-/** Bài tập cũ kiểu stdin/stdout (signature = null) không còn chấm được. */
+/** Legacy stdin/stdout assignments (signature = null) can no longer be graded. */
 export const LEGACY_ASSIGNMENT_MESSAGE =
   "Bài tập này thuộc dạng cũ (đọc stdin / in stdout) và không còn được hỗ trợ — giảng viên cần khai báo chữ ký hàm cho bài tập.";
 
-/** Đọc cột jsonb `assignments.signature`; null nếu bài cũ hoặc dữ liệu hỏng. */
+/** Read the jsonb column `assignments.signature`; null for legacy assignments or corrupt data. */
 export function parseSignature(raw: unknown): FunctionSignature | null {
   const r = functionSignatureSchema.safeParse(raw);
   return r.success ? r.data : null;
 }
 
 /**
- * Chạy bộ test cho bài "viết hàm": kiểm tra tĩnh → ghép driver → sandbox → chuyển lỗi driver thành CE.
- * `source` là code gốc của sinh viên (không lưu bản đã ghép driver ở đâu cả).
+ * Run the test set for a "write a function" assignment: static check -> attach driver -> sandbox -> turn driver errors into CE.
+ * `source` is the student's original code (the driver-wrapped version is never stored anywhere).
  */
 export async function runFunctionTests(
   runner: SandboxRunner,

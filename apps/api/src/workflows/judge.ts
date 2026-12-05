@@ -1,11 +1,10 @@
 import { overallVerdict } from "@code-arena/shared";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { asc, eq } from "drizzle-orm";
-import { createDb, type Db } from "../db/client";
-import { assignments, codeMetrics, submissions, testCases, testRuns } from "../db/schema";
-import { getSettings } from "../lib/settings";
+import { createDb } from "../db/client";
 import { computeMetrics } from "../metrics";
+import { createRepositories, type Repositories } from "../repositories";
+import { createServices, type Services } from "../services";
 import {
   createSandboxRunner,
   LEGACY_ASSIGNMENT_MESSAGE,
@@ -17,21 +16,22 @@ import {
 
 export type JudgeParams = { submissionId: string };
 
-/** Giới hạn độ dài stdout/stderr lưu trong test_runs. */
+/** Max length of stdout/stderr stored in test_runs. */
 export const EXCERPT_LIMIT = 2000;
 
 export const excerpt = (s: string) => (s.length > EXCERPT_LIMIT ? `${s.slice(0, EXCERPT_LIMIT)}\n…[truncated]` : s);
 
 
 /**
- * Chấm một bài nộp (kiểu "viết hàm": driver gọi hàm sinh viên với từng test): chạy toàn bộ test trong sandbox, lưu test_runs + tóm tắt, rồi tính chỉ số code.
- * Mỗi step tự mở/đóng kết nối DB và idempotent (chạy lại không nhân đôi dữ liệu).
+ * Grade a submission ("write a function" style: the driver calls the student's function with each test): run all tests in the sandbox, store test_runs + summary, then compute code metrics.
+ * Each step opens/closes its own DB connection and is idempotent (re-running does not duplicate data).
  */
 export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams> {
-  private async withDb<T>(fn: (db: Db) => Promise<T>): Promise<T> {
+  /** Each step opens its own connection: repositories + services bound to it. */
+  private async withDb<T>(fn: (repos: Repositories, services: Services) => Promise<T>): Promise<T> {
     const { db, client } = createDb(this.env.HYPERDRIVE.connectionString);
     try {
-      return await fn(db);
+      return await fn(createRepositories(db), createServices(db, this.env));
     } finally {
       await client.end();
     }
@@ -40,16 +40,7 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
   override async run(event: Readonly<WorkflowEvent<JudgeParams>>, step: WorkflowStep) {
     const { submissionId } = event.payload;
 
-    const found = await step.do("mark-running", async () =>
-      this.withDb(async (db) => {
-        const rows = await db
-          .update(submissions)
-          .set({ status: "running", errorMessage: null })
-          .where(eq(submissions.id, submissionId))
-          .returning({ id: submissions.id });
-        return rows.length > 0;
-      }),
-    );
+    const found = await step.do("mark-running", async () => this.withDb((repos) => repos.submissions.markRunning(submissionId)));
     if (!found) return { ok: false, reason: "submission_not_found" };
 
     let summary: { verdict: string | null; passed: number; total: number };
@@ -57,27 +48,24 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
       summary = await step.do(
         "run-tests",
         { retries: { limit: 3, delay: "5 seconds", backoff: "exponential" }, timeout: "5 minutes" },
-        async () => this.withDb((db) => this.runTests(db, submissionId)),
+        async () => this.withDb((repos, services) => this.runTests(repos, services, submissionId)),
       );
     } catch (err) {
       const message = (err instanceof Error ? err.message : String(err)).replace(/^NonRetryableError: /, "");
       console.error(`judge ${submissionId}: run-tests failed`, message);
       await step.do("mark-error", async () =>
-        this.withDb(async (db) => {
-          await db
-            .update(submissions)
-            .set({ status: "error", errorMessage: message.slice(0, 1000) })
-            .where(eq(submissions.id, submissionId));
+        this.withDb(async (repos) => {
+          await repos.submissions.markError(submissionId, message.slice(0, 1000));
           return true;
         }),
       );
       return { ok: false, reason: "run_tests_failed" };
     }
 
-    // Chỉ số code không ảnh hưởng kết quả chấm: lỗi thì ghi log và bỏ qua.
+    // Code metrics do not affect the grading result: on failure, log and skip.
     const metricsOk = await step.do("metrics", { retries: { limit: 1, delay: "2 seconds" } }, async () => {
       try {
-        return await this.withDb((db) => this.saveMetrics(db, submissionId));
+        return await this.withDb((repos) => this.saveMetrics(repos, submissionId));
       } catch (err) {
         console.warn(`judge ${submissionId}: metrics skipped`, err instanceof Error ? err.message : String(err));
         return false;
@@ -87,25 +75,25 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
     return { ok: true, ...summary, metrics: metricsOk };
   }
 
-  private async runTests(db: Db, submissionId: string) {
-    const sub = await db.query.submissions.findFirst({ where: eq(submissions.id, submissionId) });
+  private async runTests(repos: Repositories, services: Services, submissionId: string) {
+    const sub = await repos.submissions.findById(submissionId);
     if (!sub) throw new NonRetryableError("submission not found");
-    const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, sub.assignmentId) });
+    const assignment = await repos.assignments.findById(sub.assignmentId);
     if (!assignment) throw new NonRetryableError("assignment not found");
     const signature = parseSignature(assignment.signature);
     if (!signature) throw new NonRetryableError(LEGACY_ASSIGNMENT_MESSAGE);
-    const tests = await db
-      .select({ id: testCases.id, input: testCases.input, expectedOutput: testCases.expectedOutput })
-      .from(testCases)
-      .where(eq(testCases.assignmentId, assignment.id))
-      .orderBy(asc(testCases.ord));
+    const tests = (await repos.assignments.listTestCases(assignment.id)).map((t) => ({
+      id: t.id,
+      input: t.input,
+      expectedOutput: t.expectedOutput,
+    }));
     if (tests.length === 0) throw new NonRetryableError("assignment has no test cases");
 
-    const cfg = await getSettings(db, this.env, "sandbox");
+    const cfg = await services.settings.get("sandbox");
     let result: RunTestsResult;
     try {
       const runner = createSandboxRunner(cfg);
-      // Code gửi sandbox = code sinh viên + driver gọi hàm; sourceCode lưu trong DB vẫn là bản gốc.
+      // Code sent to the sandbox = student code + function-calling driver; sourceCode stored in the DB remains the original.
       result = await runFunctionTests(runner, sub.language, signature, sub.sourceCode, tests, {
         timeLimitMs: assignment.timeLimitMs,
         memoryLimitMb: assignment.memoryLimitMb,
@@ -121,46 +109,27 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
     const passed = result.tests.filter((t) => t.verdict === "AC").length;
     const total = tests.length;
 
-    await db.transaction(async (tx) => {
-      await tx.delete(testRuns).where(eq(testRuns.submissionId, submissionId));
-      if (result.tests.length > 0) {
-        await tx.insert(testRuns).values(
-          result.tests.map((t) => ({
-            submissionId,
-            testCaseId: t.testId,
-            verdict: t.verdict,
-            timeMs: t.timeMs,
-            memoryKb: t.memoryKb,
-            stdoutExcerpt: excerpt(t.stdout),
-            stderrExcerpt: excerpt(t.stderr),
-          })),
-        );
-      }
-      await tx
-        .update(submissions)
-        .set({
-          status: "judged",
-          verdict,
-          passed,
-          total,
-          compileError: result.compileError,
-          errorMessage: null,
-          judgedAt: new Date(),
-        })
-        .where(eq(submissions.id, submissionId));
-    });
+    await repos.submissions.saveJudgeResult(
+      submissionId,
+      result.tests.map((t) => ({
+        testCaseId: t.testId,
+        verdict: t.verdict,
+        timeMs: t.timeMs,
+        memoryKb: t.memoryKb,
+        stdoutExcerpt: excerpt(t.stdout),
+        stderrExcerpt: excerpt(t.stderr),
+      })),
+      { verdict, passed, total, compileError: result.compileError },
+    );
 
     return { verdict, passed, total };
   }
 
-  private async saveMetrics(db: Db, submissionId: string): Promise<boolean> {
-    const sub = await db.query.submissions.findFirst({
-      where: eq(submissions.id, submissionId),
-      columns: { language: true, sourceCode: true },
-    });
+  private async saveMetrics(repos: Repositories, submissionId: string): Promise<boolean> {
+    const sub = await repos.submissions.findById(submissionId);
     if (!sub) return false;
     const m = computeMetrics(sub.language, sub.sourceCode);
-    const values = {
+    await repos.submissions.upsertCodeMetrics(submissionId, {
       loc: m.loc,
       sloc: m.sloc,
       commentLines: m.commentLines,
@@ -168,11 +137,7 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
       functionCount: m.functionCount,
       longestFunctionLines: m.longestFunctionLines,
       styleIssues: m.styleIssues,
-    };
-    await db
-      .insert(codeMetrics)
-      .values({ submissionId, ...values })
-      .onConflictDoUpdate({ target: codeMetrics.submissionId, set: values });
+    });
     return true;
   }
 }

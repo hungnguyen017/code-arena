@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * Cấu hình hệ thống, lưu theo từng nhóm (mỗi nhóm = 1 dòng trong bảng `settings`).
- * Trường bí mật (API key) được mã hoá khi lưu và không bao giờ trả về nguyên văn.
+ * System configuration, stored per group (each group = 1 row in the `settings` table).
+ * Secret fields (API keys) are encrypted at rest and never returned in plain text.
  */
 
 export const riskLevelSchema = z.enum(["low", "medium", "high"]);
@@ -11,7 +11,6 @@ export const llmSettingsSchema = z.object({
   baseUrl: z.url(),
   apiKey: z.string(),
   gradingModel: z.string(),
-  experimentModel: z.string(),
   temperature: z.number().min(0).max(2),
   maxSelfCheckRetries: z.int().min(0).max(5),
   defaultPromptVersion: z.enum(["v1", "v2", "v3"]),
@@ -19,7 +18,7 @@ export const llmSettingsSchema = z.object({
 
 export const plagiarismSettingsSchema = z.object({
   riskLevels: z.array(riskLevelSchema),
-  /** Gắn cờ khi max_similarity ≥ giá trị này (%). null = không dùng. */
+  /** Flag when max_similarity ≥ this value (%). null = unused. */
   minSimilarity: z.number().min(0).max(100).nullable(),
   vivaQuestionCount: z.int().min(2).max(3),
 });
@@ -58,7 +57,7 @@ export type SettingsSection = keyof typeof settingsSchemas;
 export const settingsSections = Object.keys(settingsSchemas) as SettingsSection[];
 export type SettingsValues = { [K in SettingsSection]: z.infer<(typeof settingsSchemas)[K]> };
 
-/** Các trường bí mật của từng nhóm. */
+/** Secret fields of each group. */
 export const secretFields = {
   llm: ["apiKey"],
   plagiarism: [],
@@ -72,7 +71,6 @@ export const settingsDefaults: SettingsValues = {
     baseUrl: "https://api.openai.com/v1",
     apiKey: "",
     gradingModel: "",
-    experimentModel: "",
     temperature: 0,
     maxSelfCheckRetries: 3,
     defaultPromptVersion: "v3",
@@ -89,8 +87,8 @@ export const settingsDefaults: SettingsValues = {
   accounts: { teacherEmails: [] },
 };
 
-/** Trường bí mật khi trả về client: chỉ cho biết đã đặt chưa và vài ký tự cuối. */
-/** source: "db" = lưu trong Settings, "env" = lấy từ biến môi trường (chưa lưu vào Settings). */
+/** Secret field as returned to the client: only whether it is set and the last few characters. */
+/** source: "db" = stored in Settings, "env" = taken from an environment variable (not yet stored in Settings). */
 export const maskedSecretSchema = z.object({
   set: z.boolean(),
   hint: z.string().nullable(),
@@ -98,16 +96,31 @@ export const maskedSecretSchema = z.object({
 });
 export type MaskedSecret = z.infer<typeof maskedSecretSchema>;
 
-/** Dạng client nhận: giống SettingsValues nhưng trường bí mật thay bằng MaskedSecret. */
-export type PublicSettings = {
+/** Shape the client receives: like SettingsValues but secret fields are replaced by MaskedSecret. */
+export const publicSettingsSchema = z
+  .object({
+    llm: llmSettingsSchema.extend({ apiKey: maskedSecretSchema }),
+    plagiarism: plagiarismSettingsSchema,
+    similarity: similaritySettingsSchema.extend({ apiKey: maskedSecretSchema }),
+    sandbox: sandboxSettingsSchema.extend({ apiKey: maskedSecretSchema }),
+    accounts: accountSettingsSchema,
+  })
+  .meta({ id: "PublicSettings" });
+export type PublicSettings = z.infer<typeof publicSettingsSchema>;
+
+/** Compile-time check: publicSettingsSchema matches secretFields exactly. */
+type MappedPublicSettings = {
   [K in SettingsSection]: Omit<SettingsValues[K], (typeof secretFields)[K][number]> & {
     [F in (typeof secretFields)[K][number]]: MaskedSecret;
   };
 };
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Assert<T extends true> = T;
+type _PublicSettingsMatchesSecretFields = Assert<Same<PublicSettings, MappedPublicSettings>>;
 
 /**
- * Body khi lưu một nhóm: các trường thường là giá trị mới; trường bí mật:
- * bỏ qua = giữ nguyên, chuỗi = đặt mới, null = xoá.
+ * Body when saving a group: regular fields are new values; secret fields:
+ * omitted = keep, string = set new, null = delete.
  */
 export function settingsUpdateSchema<K extends SettingsSection>(section: K) {
   const base = settingsSchemas[section] as z.ZodObject;
@@ -120,9 +133,12 @@ export function settingsUpdateSchema<K extends SettingsSection>(section: K) {
   return z.object(shape);
 }
 
-export type SettingsTestResult = {
-  ok: boolean;
-  message: string;
-  /** Test LLM: danh sách model lấy từ GET /models. */
-  models?: string[];
-};
+export const settingsTestResultSchema = z
+  .object({
+    ok: z.boolean(),
+    message: z.string(),
+    /** LLM test: list of models fetched from GET /models. */
+    models: z.array(z.string()).optional(),
+  })
+  .meta({ id: "SettingsTestResult" });
+export type SettingsTestResult = z.infer<typeof settingsTestResultSchema>;

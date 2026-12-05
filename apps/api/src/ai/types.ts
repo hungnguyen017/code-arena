@@ -7,53 +7,53 @@ export type GradeOptions = {
   plan: GradingPlan;
   promptVersion: PromptVersion;
   llm: LlmConfig;
-  /** Số lần chấm lại tối đa khi self-check thất bại (chỉ plan C). */
+  /** Max regrade attempts when self-check fails (plan C only). */
   maxRetries: number;
-  /** Timeout mỗi request LLM (ms). Mặc định 90 000. */
+  /** Timeout per LLM request (ms). Default 90 000. */
   timeoutMs?: number;
-  /** Thời gian chờ cơ sở trước khi thử lại khi gặp 429/5xx/lỗi mạng (ms). Mặc định 1 500. */
+  /** Base wait before retrying on 429/5xx/network errors (ms). Default 1 500. */
   retryBackoffMs?: number;
-  /** Số vòng gọi tool tối đa trong một lần chấm (plan C). Mặc định 6. */
+  /** Max tool-call rounds per grading run (plan C). Default 6. */
   maxToolRounds?: number;
-  /** Giới hạn token output mỗi lần gọi. Mặc định 6 000. */
+  /** Output token limit per call. Default 6 000. */
   maxCompletionTokens?: number;
 };
 
 export type SelfCheckEntry = {
   attempt: number;
   errors: string[];
-  /** Mã lỗi song song với `errors` (cùng thứ tự) — xem SelfCheckCode. */
+  /** Error codes parallel to `errors` (same order); see SelfCheckCode. */
   codes?: SelfCheckCode[];
 };
 
-/** Phân loại lỗi để nơi gọi (vd workflow thực nghiệm) quyết định tạm dừng/dừng/bỏ qua. */
+/** Error classification so callers (e.g. the experiment workflow) can decide to pause/stop/skip. */
 export type GradeErrorKind = "rate_limit" | "auth" | "config" | "other";
 
 export type GradeResult = {
   /**
-   * null nếu AI không trả được JSON hợp lệ (đúng schema) ở bất kỳ lần thử nào.
-   * Nếu selfCheckFailed = true thì đây là output hợp lệ về schema cuối cùng (vẫn vi phạm self-check).
+   * null if the AI never returned valid JSON (matching the schema) on any attempt.
+   * If selfCheckFailed = true, this is the last schema-valid output (still violating self-check).
    */
   output: GradingOutput | null;
-  /** Số lần chấm (vòng self-check), không phải số HTTP call. */
+  /** Number of grading attempts (self-check rounds), not HTTP calls. */
   attempts: number;
   selfCheckLog: SelfCheckEntry[];
   promptTokens: number;
   completionTokens: number;
   latencyMs: number;
-  /** Lỗi cuối cùng (mạng, JSON hỏng, self-check vẫn sai sau khi hết lượt…). null = output hợp lệ và qua self-check. */
+  /** Final error (network, broken JSON, self-check still failing after retries, ...). null = output valid and passed self-check. */
   error: string | null;
-  /** true nếu output cuối vẫn vi phạm self-check (đã hết lượt chấm lại). */
+  /** true if the final output still violates self-check (regrade attempts exhausted). */
   selfCheckFailed: boolean;
-  /** Tên các tool AI đã gọi, theo thứ tự (plan C). */
+  /** Names of tools the AI called, in order (plan C). */
   toolCalls?: string[];
-  /** Số HTTP call tới LLM (kể cả retry). */
+  /** Number of HTTP calls to the LLM (including retries). */
   llmCalls?: number;
-  /** Chỉ khi error do gọi LLM/cấu hình (không đặt cho vi phạm self-check). */
+  /** Only when the error comes from the LLM call/config (not set for self-check violations). */
   errorKind?: GradeErrorKind;
-  /** Khi errorKind = "rate_limit": thời gian nên chờ (ms) theo header Retry-After / X-RateLimit-Reset, nếu có. */
+  /** When errorKind = "rate_limit": how long to wait (ms) per Retry-After / X-RateLimit-Reset header, if present. */
   retryAfterMs?: number;
-  /** Khi errorKind = "rate_limit": giới hạn theo ngày (vd OpenRouter free-models-per-day). */
+  /** When errorKind = "rate_limit": daily limit (e.g. OpenRouter free-models-per-day). */
   dailyLimit?: boolean;
 };
 

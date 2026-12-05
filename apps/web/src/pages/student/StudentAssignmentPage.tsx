@@ -39,7 +39,7 @@ export function StudentAssignmentPage() {
   const draftKey = (lang: string) => `code-arena:draft:${id}:${lang}`;
   const LAST_KEY = `code-arena:lang:${id}`;
 
-  /** Code ban đầu cho một ngôn ngữ: bản nháp của ngôn ngữ đó, nếu chưa có thì code khung. */
+  /** Initial code for a language: that language's draft, or the template code if none. */
   function initialCode(detail: AssignmentDetail, lang: Language): string {
     const draft = localStorage.getItem(draftKey(lang));
     if (draft !== null) return draft;
@@ -87,7 +87,7 @@ export function StudentAssignmentPage() {
   function switchLanguage(next: Language) {
     if (!a || !language || next === language) return;
     window.clearTimeout(timer.current);
-    // Lưu bản nháp của ngôn ngữ hiện tại (kể cả khi chưa sửa thì giữ nguyên code khung).
+    // Save the draft for the current language (even if unedited, the template code is kept).
     localStorage.setItem(draftKey(language), code ?? "");
     localStorage.setItem(LAST_KEY, next);
     setLanguage(next);
@@ -207,6 +207,11 @@ export function StudentAssignmentPage() {
                       <span>
                         <b>{c.name}</b>
                         {c.description && <span className="block text-muted-foreground">{c.description}</span>}
+                        {c.levels.length > 0 && (
+                          <ul className="mt-1 list-none pl-0 text-xs text-muted-foreground">
+                            {c.levels.map((l) => <li key={l.points}>{l.points}đ — {l.description}</li>)}
+                          </ul>
+                        )}
                       </span>
                       <Badge variant="secondary" className="h-fit whitespace-nowrap">{c.maxPoints} điểm</Badge>
                     </li>

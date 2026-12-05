@@ -1,10 +1,10 @@
 import { gradingOutputSchema, type GradingContext, type GradingOutput } from "@code-arena/shared";
 
 /**
- * JSON Schema (strict mode của OpenAI Structured Outputs) cho output chấm điểm.
- * Strict mode: mọi property đều required, additionalProperties: false.
- * Thứ tự property có chủ ý: reasoning đứng trước score để model lập luận rồi mới cho điểm,
- * criteria đứng trước total_score.
+ * JSON Schema (OpenAI Structured Outputs strict mode) for the grading output.
+ * Strict mode: every property is required, additionalProperties: false.
+ * Property order is intentional: reasoning comes before score so the model reasons before scoring,
+ * and criteria comes before total_score.
  */
 
 const obj = (properties: Record<string, unknown>) => ({
@@ -51,7 +51,7 @@ export function buildGradingJsonSchema(ctx: GradingContext): Record<string, unkn
 
 export type ParseResult = { ok: true; output: GradingOutput } | { ok: false; error: string };
 
-/** Parse nội dung model trả về → GradingOutput (chịu được ```json fence và chữ thừa quanh object). */
+/** Parse model content into GradingOutput (tolerates ```json fences and stray text around the object). */
 export function parseGradingOutput(content: string | null): ParseResult {
   if (!content || !content.trim()) return { ok: false, error: "model không trả nội dung" };
   let text = content.trim();

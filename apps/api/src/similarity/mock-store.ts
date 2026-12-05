@@ -4,7 +4,7 @@ import type { Db } from "../db/client";
 import { mockSimilarityScans } from "../db/schema";
 import { computeMockResults } from "./mock";
 
-/** Mock "xử lý" 6 giây để luồng polling được kiểm thử thật. */
+/** The mock "processes" for 6 seconds so the polling flow is genuinely exercised. */
 export const MOCK_PROCESSING_MS = 6000;
 
 export const mockReportBase = (appUrl: string) => `${appUrl.replace(/\/$/, "")}/api/mock/1.1`;

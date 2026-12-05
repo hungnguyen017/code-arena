@@ -6,7 +6,7 @@ import { SimilarityError, type SimilarityClient } from "./types";
 
 export * from "./types";
 
-/** Gọi thẳng logic mock (không đi qua HTTP). */
+/** Call the mock logic directly (not over HTTP). */
 export class MockSimilarityClient implements SimilarityClient {
   constructor(
     private readonly db: Db,

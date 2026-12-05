@@ -1,4 +1,4 @@
--- Bài tập cho phép nhiều ngôn ngữ; mỗi lần quét Nhóm 1.1 tạo một scan / ngôn ngữ (chung batch_id).
+-- Assignments allow multiple languages; each Group 1.1 scan creates one scan per language (sharing a batch_id).
 ALTER TABLE "assignments" ALTER COLUMN "language" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "assignments" ADD COLUMN "languages" "language"[];--> statement-breakpoint
 UPDATE "assignments" SET "languages" = ARRAY["language"]::"language"[];--> statement-breakpoint

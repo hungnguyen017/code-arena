@@ -9,19 +9,24 @@
     "typecheck": "tsc -p .",
     "cf-typegen": "wrangler types",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@code-arena/shared": "*",
     "arctic": "^3.7.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "hono-openapi": "^1.6.0",
     "postgres": "^4.2.0",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
   }
 }

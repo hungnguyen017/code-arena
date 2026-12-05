@@ -74,7 +74,7 @@ function TestRow({ t, signature }: { t: TestRunView; signature?: FunctionSignatu
   );
 }
 
-/** Bảng kết quả từng test, bấm "Chi tiết" để xem Input, Output, Expected và output in ra. */
+/** Per-test results table; click "Chi tiết" to see Input, Output, Expected and printed output. */
 export function CodeTestTable({ tests, signature }: { tests: TestRunView[]; signature?: FunctionSignature }) {
   return (
     <Table>

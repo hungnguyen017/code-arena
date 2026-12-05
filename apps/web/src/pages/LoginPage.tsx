@@ -7,6 +7,7 @@ import { useAuth } from "../lib/auth";
 
 const ERRORS: Record<string, string> = {
   invalid_state: "Phiên đăng nhập đã hết hạn, vui lòng thử lại.",
+  access_denied: "Bạn đã huỷ đăng nhập với Google.",
   no_verified_email: "Tài khoản Google chưa có email đã xác minh.",
   oauth_failed: "Đăng nhập thất bại, vui lòng thử lại.",
   oauth_not_configured: "Máy chủ chưa cấu hình đăng nhập Google (GOOGLE_CLIENT_ID/SECRET).",

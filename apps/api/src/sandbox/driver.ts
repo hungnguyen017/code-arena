@@ -2,38 +2,38 @@ import { CPP_TYPE, type FunctionSignature, type ValueType } from "@code-arena/sh
 import type { Language, RunTestsResult } from "./types";
 
 /**
- * Chấm kiểu "viết hàm" (LeetCode): ghép code sinh viên với một driver do hệ thống sinh ra.
- * Driver đọc stdin = mảng JSON đối số (dạng canonical của normalizeTestCase), gọi hàm,
- * rồi in DUY NHẤT `serializeValue(returnType, kết quả)` ra stdout. Mọi output của sinh viên
- * (print / cout / printf) bị chuyển sang stderr trong lúc nạp code và gọi hàm.
+ * "Write a function" grading (LeetCode style): combine the student's code with a system-generated driver.
+ * The driver reads stdin = JSON array of arguments (canonical form from normalizeTestCase), calls the function,
+ * then prints ONLY `serializeValue(returnType, result)` to stdout. All student output
+ * (print / cout / printf) is redirected to stderr while loading the code and calling the function.
  *
- * Python: driver đứng trước, code sinh viên được nhúng dạng chuỗi và chạy bằng
- *   `compile(src, "solution.py", "exec")` → số dòng trong traceback / SyntaxError đúng như code
- *   sinh viên (traceback được cắt bỏ các frame của driver). `__name__` = "solution" nên khối
- *   `if __name__ == "__main__":` của sinh viên không chạy. stdin đã được đọc hết trước khi nạp code
- *   (input() của sinh viên gặp EOF, không nuốt mất test).
- * C++: code sinh viên đứng trước (giữ nguyên số dòng trong lỗi biên dịch), driver nối phía sau:
- *   parser JSON tối giản, biến đối số là lvalue đúng kiểu (nhận được cả `T`, `T&`, `const T&`),
- *   fd 1 được dup2 sang stderr trong lúc gọi hàm.
+ * Python: the driver comes first; the student's code is embedded as a string and run with
+ *   `compile(src, "solution.py", "exec")` -> line numbers in tracebacks / SyntaxError match the student's
+ *   code (driver frames are trimmed from the traceback). `__name__` = "solution" so the student's
+ *   `if __name__ == "__main__":` block does not run. stdin is fully read before the code is loaded
+ *   (the student's input() hits EOF instead of swallowing the test).
+ * C++: the student's code comes first (keeping line numbers in compile errors), the driver is appended:
+ *   a minimal JSON parser, argument variables are correctly typed lvalues (accepts `T`, `T&`, `const T&`),
+ *   and fd 1 is dup2'd to stderr while the function is called.
  *
- * Lỗi "giống lỗi biên dịch" mà chỉ phát hiện được lúc chạy (Python: SyntaxError, không tìm thấy hàm,
- * sai số tham số) được driver in sau dòng đánh dấu CE_MARKER trên stderr; `applyDriverVerdicts`
- * chuyển các test đó thành CE.
+ * "Compile-error-like" failures only detectable at run time (Python: SyntaxError, function not found,
+ * wrong parameter count) are printed by the driver after the CE_MARKER line on stderr; `applyDriverVerdicts`
+ * turns those tests into CE.
  */
 
 export type WrappedCode = {
-  /** Code gửi vào sandbox. */
+  /** Code sent to the sandbox. */
   code: string;
-  /** Số dòng driver chèn trước code sinh viên (để quy đổi số dòng). Hiện luôn là 0 với cả hai ngôn ngữ. */
+  /** Number of lines the driver inserts before the student's code (for line-number mapping). Currently always 0 for both languages. */
   studentLineOffset: number;
 };
 
-/** Dòng đánh dấu trên stderr: phần sau nó là thông báo lỗi kiểu CE. */
+/** Marker line on stderr: what follows is a CE-style error message. */
 export const CE_MARKER = "__CODE_ARENA_CE__";
 
 const callText = (sig: FunctionSignature) => `${sig.functionName}(${sig.params.map((p) => p.name).join(", ")})`;
 
-/** Ghép driver vào code sinh viên. Thuần, không I/O. */
+/** Attach the driver to the student's code. Pure, no I/O. */
 export function wrapWithDriver(language: Language, signature: FunctionSignature, studentCode: string): WrappedCode {
   return language === "python"
     ? { code: pythonDriver(signature, studentCode), studentLineOffset: 0 }
@@ -41,8 +41,8 @@ export function wrapWithDriver(language: Language, signature: FunctionSignature,
 }
 
 /**
- * Kiểm tra tĩnh trước khi gửi sandbox. Trả về thông báo lỗi CE (không cần chạy) hoặc null.
- * Hiện chỉ có: C++ tự viết hàm main.
+ * Static check before sending to the sandbox. Returns a CE message (no run needed) or null.
+ * Currently only: C++ defining its own main.
  */
 export function driverPrecheck(language: Language, signature: FunctionSignature, studentCode: string): string | null {
   if (language === "cpp" && /\bmain\s*\(/.test(stripCppCommentsAndStrings(studentCode))) {
@@ -51,14 +51,14 @@ export function driverPrecheck(language: Language, signature: FunctionSignature,
   return null;
 }
 
-/** Bỏ comment, chuỗi và ký tự literal của C++ (thay bằng khoảng trắng) để tìm từ khoá an toàn. */
+/** Strip C++ comments, strings and char literals (replaced with spaces) so keyword search is safe. */
 export function stripCppCommentsAndStrings(src: string): string {
   return src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|R"([^(\s]*)\([\s\S]*?\)\1"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, " ");
 }
 
 /**
- * Hậu xử lý kết quả sandbox của code đã wrap: test có stderr chứa CE_MARKER → CE (thông báo sau marker
- * thành compileError), và xoá marker khỏi mọi chuỗi hiển thị.
+ * Post-process sandbox results for wrapped code: a test whose stderr contains CE_MARKER -> CE (the message after the marker
+ * becomes compileError), and remove the marker from every displayed string.
  */
 export function applyDriverVerdicts(res: RunTestsResult): RunTestsResult {
   const strip = (s: string) => {
@@ -76,12 +76,12 @@ export function applyDriverVerdicts(res: RunTestsResult): RunTestsResult {
 }
 
 /**
- * Thêm lời giải thích tiếng Việt cho lỗi biên dịch C++ do sai tên / sai chữ ký hàm
- * (lỗi trỏ vào dòng gọi hàm trong driver, khó hiểu với sinh viên).
+ * Add a Vietnamese explanation to C++ compile errors caused by a wrong function name / signature
+ * (the error points at the call line inside the driver, which is confusing for students).
  */
 export function explainCompileError(language: Language, signature: FunctionSignature, compileError: string | null): string | null {
   if (language !== "cpp" || !compileError) return compileError;
-  const fn = signature.functionName; // identifier: an toàn trong RegExp
+  const fn = signature.functionName; // identifier: safe in a RegExp
   const notFound = new RegExp(`(undeclared identifier '${fn}'|'${fn}' was not declared in this scope)`);
   const mismatch = new RegExp(`no matching function for call to '${fn}\\b`);
   if (notFound.test(compileError)) {
@@ -93,7 +93,7 @@ export function explainCompileError(language: Language, signature: FunctionSigna
   return compileError;
 }
 
-/** Kết quả "mọi test CE" mà không cần gọi sandbox (dùng cho driverPrecheck). */
+/** Result of "every test is CE" without calling the sandbox (used by driverPrecheck). */
 export function allCompileError(message: string, testIds: string[]): RunTestsResult {
   return {
     compileError: message,
@@ -105,7 +105,7 @@ export function allCompileError(message: string, testIds: string[]): RunTestsRes
 // Python
 // =====================================================================================
 
-/** Driver Python dùng chung; tham số theo bài được truyền vào __ca_main ở cuối file. */
+/** Shared Python driver; per-assignment parameters are passed to __ca_main at the end of the file. */
 const PY_DRIVER = String.raw`import sys as __ca_sys
 import io as __ca_io
 import json as __ca_json
@@ -138,7 +138,7 @@ class __ca_TypeErr(Exception):
 
 
 def __ca_out(t, v, path):
-    """Kiểm tra + chuẩn hoá giá trị trả về; sai kiểu → __ca_TypeErr(thông báo)."""
+    """Validate + normalize the return value; wrong type -> __ca_TypeErr(message)."""
     if t.endswith("[]"):
         if isinstance(v, (list, tuple)):
             return [__ca_out(t[:-2], e, path + "[" + str(i) + "]") for i, e in enumerate(v)]
@@ -159,7 +159,7 @@ def __ca_out(t, v, path):
 
 
 def __ca_fixed(x):
-    # Giống Number.prototype.toFixed(6) của JS: làm tròn nửa xa 0 trên giá trị nhị phân chính xác.
+    # Like JS Number.prototype.toFixed(6): round half away from zero on the exact binary value.
     if x != x:
         return "NaN"
     if x in (float("inf"), float("-inf")):
@@ -173,7 +173,7 @@ def __ca_fixed(x):
 
 
 def __ca_quote(s):
-    # Giống JSON.stringify: ensure_ascii=False để giữ nguyên Unicode; surrogate lẻ → \uXXXX.
+    # Like JSON.stringify: ensure_ascii=False keeps Unicode as is; lone surrogates -> \uXXXX.
     q = __ca_json.dumps(s, ensure_ascii=False)
     return __ca_SURR.sub(lambda m: "\\u%04x" % ord(m.group(0)), q)
 
@@ -259,7 +259,7 @@ def __ca_main(src, fn, names, types, ret):
 `;
 
 function pythonDriver(sig: FunctionSignature, src: string): string {
-  // JSON.stringify cho ra literal chuỗi hợp lệ của Python (cùng cú pháp escape).
+  // JSON.stringify yields a valid Python string literal (same escape syntax).
   const lit = (v: unknown) => JSON.stringify(v);
   return (
     `${PY_DRIVER}\n# ---- Code Arena: nạp code sinh viên (solution.py) rồi gọi hàm ${callText(sig)} ----\n` +
@@ -272,13 +272,13 @@ function pythonDriver(sig: FunctionSignature, src: string): string {
 // C++
 // =====================================================================================
 
-/** Kiểu C++ dùng trong driver (luôn có std:: — sinh viên có thể không `using namespace std`). */
+/** C++ type used in the driver (always std:: — the student may not have `using namespace std`). */
 function cppType(t: ValueType): string {
   if (t.endsWith("[]")) return `std::vector<${cppType(t.slice(0, -2) as ValueType)}>`;
   return t === "string" ? "std::string" : CPP_TYPE[t];
 }
 
-/** Biểu thức đọc một giá trị kiểu t từ parser `p`. */
+/** Expression that reads a value of type t from parser `p`. */
 function cppParse(t: ValueType, p: string, depth = 0): string {
   if (t.endsWith("[]")) {
     const inner = t.slice(0, -2) as ValueType;
@@ -299,7 +299,7 @@ function cppParse(t: ValueType, p: string, depth = 0): string {
   }
 }
 
-/** Lệnh ghi giá trị `v` kiểu t vào std::string `o`. */
+/** Statement that writes value `v` of type t into std::string `o`. */
 function cppWrite(t: ValueType, o: string, v: string, depth = 0): string {
   if (t.endsWith("[]")) {
     const inner = t.slice(0, -2) as ValueType;
@@ -320,7 +320,7 @@ function cppWrite(t: ValueType, o: string, v: string, depth = 0): string {
   }
 }
 
-const CPP_LIB = String.raw`// Sinh viên có thể "#define int long long": tạm bỏ macro trong phần thư viện của driver.
+const CPP_LIB = String.raw`// The student may "#define int long long": temporarily drop the macro for the driver library part.
 #pragma push_macro("int")
 #undef int
 #include <cerrno>
@@ -447,13 +447,13 @@ std::vector<T> p_vec(P& p, F f) {
 
 inline void w_i64(std::string& o, long long v) { o += std::to_string(v); }
 
-// Giống Number.prototype.toFixed(6) của JS (làm tròn nửa xa 0 trên giá trị chính xác), -0 → 0.000000.
+// Like JS Number.prototype.toFixed(6) (round half away from zero on the exact value), -0 -> 0.000000.
 inline void w_f64(std::string& o, double v) {
   if (std::isnan(v)) { o += "NaN"; return; }
   if (std::isinf(v)) { o += v < 0 ? "-Infinity" : "Infinity"; return; }
   char buf[512];
   double a = std::fabs(v);
-  if (a >= 1e21) {  // JS chuyển sang dạng mũ ngắn nhất, vd 1e+21
+  if (a >= 1e21) {  // JS switches to the shortest exponent form, e.g. 1e+21
     for (int prec = 0; prec < 17; ++prec) {
       std::snprintf(buf, sizeof buf, "%.*e", prec, a);
       if (std::strtod(buf, nullptr) == a) break;
@@ -466,7 +466,7 @@ inline void w_f64(std::string& o, double v) {
     o += m + "e" + s[ep + 1] + ex;
     return;
   }
-  std::snprintf(buf, sizeof buf, "%.40f", a);  // glibc in chữ số thập phân chính xác
+  std::snprintf(buf, sizeof buf, "%.40f", a);  // glibc prints exact decimal digits
   std::string s(buf);
   size_t dot = s.find('.');
   std::string d = s.substr(0, dot) + s.substr(dot + 1, 6);
@@ -486,7 +486,7 @@ inline void w_f64(std::string& o, double v) {
 
 inline void w_bool(std::string& o, bool v) { o += v ? "true" : "false"; }
 
-// Escape giống JSON.stringify; byte >= 0x80 giữ nguyên (UTF-8).
+// Escape like JSON.stringify; bytes >= 0x80 are kept as is (UTF-8).
 inline void w_str(std::string& o, const std::string& s) {
   static const char* hex = "0123456789abcdef";
   o += '"';

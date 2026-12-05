@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, getSettings, saveSettings, testSettings } from "../lib/api";
 
-/** Trường bí mật: undefined = giữ nguyên, chuỗi = đặt mới, null = xoá. */
+/** Secret field: undefined = keep, string = set new, null = delete. */
 type SecretEdit = string | null | undefined;
 
 export function SettingsPage() {
@@ -212,7 +212,7 @@ function NumberInput({
   );
 }
 
-// ---------- Các nhóm ----------
+// ---------- Groups ----------
 
 function LlmSection({ initial, onSaved }: { initial: PublicSettings["llm"]; onSaved: (s: PublicSettings) => void }) {
   const [v, setV] = useState(initial);
@@ -245,9 +245,6 @@ function LlmSection({ initial, onSaved }: { initial: PublicSettings["llm"]; onSa
       <div className="flex flex-col gap-4 sm:flex-row">
         <Field label="Model chấm điểm" hint={models.length ? `${models.length} model khả dụng` : undefined}>
           <Input list="llm-models" value={v.gradingModel} onChange={(e) => setV({ ...v, gradingModel: e.target.value })} />
-        </Field>
-        <Field label="Model cho thực nghiệm" hint="Để trống = dùng model chấm điểm">
-          <Input list="llm-models" value={v.experimentModel} onChange={(e) => setV({ ...v, experimentModel: e.target.value })} />
         </Field>
       </div>
       <div className="flex flex-col gap-4 sm:flex-row">
