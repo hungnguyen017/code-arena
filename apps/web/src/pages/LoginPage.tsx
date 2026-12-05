@@ -16,8 +16,8 @@ export function LoginPage() {
   if (me) return <Navigate to="/" replace />;
 
   return (
-    <main className="center">
-      <div className="card login">
+    <main className="grid min-h-screen place-items-center">
+      <div className="card flex w-90 flex-col gap-3 text-center">
         <h1>Code Arena</h1>
         <p className="muted">Nộp bài lập trình, chạy test tự động và nhận đánh giá từ AI.</p>
         {error && <p className="error">{ERRORS[error] ?? "Đăng nhập thất bại."}</p>}
