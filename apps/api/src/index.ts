@@ -34,3 +34,4 @@ app.onError((err, c) => {
 });
 
 export default app;
+export { JudgeSubmissionWorkflow } from "./workflows/judge";
