@@ -47,6 +47,20 @@ Mở http://localhost:5180.
 
 Các cấu hình còn lại (LLM, Nhóm 1.1, sandbox, luật gắn cờ, email giảng viên) chỉnh trên trang **Cài đặt** của giảng viên.
 
+## Bài tập & chạy test (kiểu "viết hàm")
+
+Sinh viên **chỉ viết hàm** theo chữ ký giảng viên khai báo (vd `solve(a: long, b: long) -> long`); hệ thống ghép một driver
+gọi hàm với từng test và so sánh giá trị trả về — không viết `main`, không đọc input / in kết quả (print/cout để debug được
+chuyển sang stderr). Test case: input = mảng JSON đối số (`[1, 2]`, `[[2,7,11,15], 9]`), output = giá trị JSON trả về
+(`3`, `[0,1]`, `"abc"`, `true`); double so ở 6 chữ số thập phân. Chi tiết: [docs/design.md §3.1a](docs/design.md).
+
+- Sandbox: onlinecompiler.io (`apps/api/src/sandbox`), driver ở `apps/api/src/sandbox/driver.ts`.
+- Kiểm thử driver local (cần `python3` và `clang++`/`g++`):
+  ```bash
+  npx esbuild apps/api/scripts/driver-check.ts --bundle --platform=node --format=esm --outfile=/tmp/driver-check.mjs --log-level=warning && node /tmp/driver-check.mjs
+  ```
+- Bài cũ kiểu stdin/stdout (`signature = null`) không còn chấm được. Chuyển bài demo `DEMO01`: `apps/api/scripts/migrate-demo01.ts`.
+
 ## Chấm điểm AI
 
 Giảng viên bấm **Chấm bài** (hoặc cron tự chạy khi hết hạn nộp) → workflow `grade-assignment`:
@@ -62,7 +76,7 @@ Bài bị gắn cờ nghi chép hoặc self-check thất bại sẽ **chờ GV d
 - **AI Harness** (`apps/api/src/ai`): prompt `v1`/`v2`/`v3` ↔ phương án A/B/C, 3 tool
   (`xem_ket_qua_chay_test`, `xem_thong_so_code`, `lay_bao_cao_tu_nhom_1_1`), structured output,
   self-check (cộng điểm, vượt max, lộ lời giải, câu hỏi vấn đáp đúng dòng nghi chép) và tự chấm lại.
-- Kiểm thử: `ai-check.ts`, `similarity-check.ts`, `metrics-check.ts` trong `apps/api/scripts`.
+- Kiểm thử: `ai-check.ts`, `similarity-check.ts`, `metrics-check.ts`, `driver-check.ts` trong `apps/api/scripts`.
 - Cron test local: `npx wrangler dev --test-scheduled` rồi `curl localhost:8787/cdn-cgi/handler/scheduled`.
 
 ## Đổi schema DB

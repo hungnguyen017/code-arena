@@ -1,25 +1,25 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
-import { RUBRIC_TOTAL, assignmentInputSchema, type AssignmentDetail, type Language } from "@code-arena/shared";
+import { RUBRIC_TOTAL, assignmentInputSchema, functionSignatureSchema, signatureLine, templateFor, type AssignmentDetail, type FunctionSignature, type Language } from "@code-arena/shared";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, errorMessage } from "../../lib/api";
+import { DEFAULT_SIGNATURE, SignatureEditor } from "../../components/signature/SignatureEditor";
+import { TestCaseEditor, splitInput, testInput, type TestRow } from "../../components/signature/TestCaseEditor";
 import { createAssignment, getAssignment, updateAssignment } from "../../lib/teacherApi";
 
-type TestRow = { key: number; id?: string; input: string; expectedOutput: string; isSample: boolean; note: string };
 type CritRow = { key: number; id?: string; critKey: string; name: string; description: string; maxPoints: string };
 
 let seq = 1;
-const newTest = (isSample = false): TestRow => ({ key: seq++, input: "", expectedOutput: "", isSample, note: "" });
+const newTest = (isSample = false): TestRow => ({ key: seq++, args: [], expectedOutput: "", raw: false, rawInput: "[]", isSample, note: "" });
 const newCrit = (critKey = "", name = "", description = "", maxPoints = "1"): CritRow => ({
   key: seq++, critKey, name, description, maxPoints,
 });
@@ -64,6 +64,8 @@ export function AssignmentEditorPage() {
   const [timeLimitMs, setTimeLimitMs] = useState("2000");
   const [memoryLimitMb, setMemoryLimitMb] = useState("256");
   const [deadline, setDeadline] = useState("");
+  const [signature, setSignature] = useState<FunctionSignature>(DEFAULT_SIGNATURE);
+  const lastAuto = useRef<string | null>(null);
   const [tests, setTests] = useState<TestRow[]>(() => [newTest()]);
   const [rubric, setRubric] = useState<CritRow[]>(defaultRubric);
   const [issues, setIssues] = useState<string[]>([]);
@@ -77,8 +79,11 @@ export function AssignmentEditorPage() {
         setTemplateCode(a.templateCode ?? ""); setReferenceSolution(a.referenceSolution ?? "");
         setTimeLimitMs(String(a.timeLimitMs)); setMemoryLimitMb(String(a.memoryLimitMb));
         setDeadline(toLocalInput(a.deadlineAt));
+        const sig = a.signature ?? DEFAULT_SIGNATURE;
+        setSignature(sig);
+        lastAuto.current = templateFor(sig, a.language);
         setTests(a.testCases.map((t) => ({
-          key: seq++, id: t.id, input: t.input, expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note ?? "",
+          key: seq++, id: t.id, ...splitInput(t.input), expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note ?? "",
         })));
         setRubric(a.rubric.map((c) => ({
           key: seq++, id: c.id, critKey: c.key, name: c.name, description: c.description, maxPoints: String(c.maxPoints),
@@ -88,6 +93,15 @@ export function AssignmentEditorPage() {
       (e) => { setIssues([errorMessage(e)]); setLoading(false); },
     );
   }, [id]);
+
+  // Tự điền code khung khi trống hoặc còn đúng bằng bản tự sinh trước đó.
+  useEffect(() => {
+    if (loading || !functionSignatureSchema.safeParse(signature).success) return;
+    const next = templateFor(signature, language);
+    if (templateCode === "" || templateCode === lastAuto.current) setTemplateCode(next);
+    lastAuto.current = next;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, language, loading]);
 
   const patchTest = (key: number, p: Partial<TestRow>) => setTests((l) => l.map((t) => (t.key === key ? { ...t, ...p } : t)));
   const patchCrit = (key: number, p: Partial<CritRow>) => setRubric((l) => l.map((c) => (c.key === key ? { ...c, ...p } : c)));
@@ -108,9 +122,10 @@ export function AssignmentEditorPage() {
       timeLimitMs: Number(timeLimitMs),
       memoryLimitMb: Number(memoryLimitMb),
       deadlineAt: toIsoOffset(deadline),
+      signature,
       testCases: tests.map((t) => ({
         ...(t.id ? { id: t.id } : {}),
-        input: t.input, expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note.trim() || null,
+        input: testInput(t, signature.params.length), expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note.trim() || null,
       })),
       rubric: rubric.map((c) => ({
         ...(c.id ? { id: c.id } : {}),
@@ -193,12 +208,12 @@ export function AssignmentEditorPage() {
             <Textarea id="statement" className="min-h-70" value={statementMd} onChange={(e) => setStatementMd(e.target.value)} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="template">Code khung mẫu (tuỳ chọn)</Label>
+            <Label htmlFor="template">Code khung cho sinh viên (tuỳ chọn)</Label>
             <Textarea id="template" className={mono} rows={8} value={templateCode} onChange={(e) => setTemplateCode(e.target.value)} spellCheck={false} />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="reference">Lời giải mẫu (tuỳ chọn)</Label>
-            <Textarea id="reference" className={mono} rows={8} value={referenceSolution} onChange={(e) => setReferenceSolution(e.target.value)} spellCheck={false} />
+            <Textarea id="reference" className={mono} placeholder={`${signatureLine(signature, language)}${language === "python" ? ":\n    ..." : " {\n    ...\n}"}`} rows={8} value={referenceSolution} onChange={(e) => setReferenceSolution(e.target.value)} spellCheck={false} />
             <p className="text-sm text-muted-foreground">Dùng để phát hiện AI lộ đáp án — SV không thấy.</p>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -218,6 +233,8 @@ export function AssignmentEditorPage() {
         </CardContent>
       </Card>
 
+      <SignatureEditor value={signature} language={language} onChange={setSignature} onGenerateTemplate={(c) => { setTemplateCode(c); lastAuto.current = c; toast.success("Đã tạo code khung"); }} />
+
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-3">
@@ -227,29 +244,15 @@ export function AssignmentEditorPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {tests.map((t, i) => (
-            <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3" key={t.key}>
-              <b>Test {i + 1}</b>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor={`in-${t.key}`}>Input</Label>
-                  <Textarea id={`in-${t.key}`} className={`${mono} min-h-24 bg-background`} value={t.input} onChange={(e) => patchTest(t.key, { input: e.target.value })} spellCheck={false} />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor={`out-${t.key}`}>Output mong đợi</Label>
-                  <Textarea id={`out-${t.key}`} className={`${mono} min-h-24 bg-background`} value={t.expectedOutput} onChange={(e) => patchTest(t.key, { expectedOutput: e.target.value })} spellCheck={false} />
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <Checkbox id={`sample-${t.key}`} checked={t.isSample} onCheckedChange={(v) => patchTest(t.key, { isSample: v === true })} />
-                  <Label htmlFor={`sample-${t.key}`}>Test mẫu (SV thấy)</Label>
-                </div>
-                <Input className="min-w-48 flex-1 bg-background" value={t.note} maxLength={200} placeholder="Ghi chú, ví dụ: test biên" aria-label="Ghi chú" onChange={(e) => patchTest(t.key, { note: e.target.value })} />
-                <Button type="button" variant="outline" className="text-destructive hover:text-destructive" disabled={tests.length <= 1} onClick={() => setTests((l) => l.filter((x) => x.key !== t.key))}>
-                  <Trash2 />Xoá
-                </Button>
-              </div>
-            </div>
+            <TestCaseEditor
+              key={t.key}
+              index={i}
+              test={t}
+              sig={signature}
+              canDelete={tests.length > 1}
+              onChange={(p) => patchTest(t.key, p)}
+              onDelete={() => setTests((l) => l.filter((x) => x.key !== t.key))}
+            />
           ))}
           <div>
             <Button type="button" variant="outline" onClick={() => setTests((l) => [...l, newTest()])}><Plus />Thêm test</Button>

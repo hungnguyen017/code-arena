@@ -1,12 +1,10 @@
 #include <bits/stdc++.h>
 using namespace std;
 
-int main() {
-    ios_base::sync_with_stdio(0); cin.tie(0);
-    int q; cin >> q;
-    vector<int> L(q), R(q);
+vector<int> count_primes(const vector<int>& L, const vector<int>& R) {
+    int q = L.size();
     int mx = 0;
-    for (int i = 0; i < q; i++) { cin >> L[i] >> R[i]; mx = max(mx, R[i]); }
+    for (int i = 0; i < q; i++) mx = max(mx, R[i]);
 
     // sang nguyen to den mx
     vector<char> isPrime(mx + 1, 1);
@@ -18,5 +16,7 @@ int main() {
     vector<int> f(mx + 1, 0);
     for (int i = 1; i <= mx; i++) f[i] = f[i - 1] + isPrime[i];
 
-    for (int i = 0; i < q; i++) cout << f[R[i]] - f[L[i] - 1] << "\n";
+    vector<int> res(q);
+    for (int i = 0; i < q; i++) res[i] = f[R[i]] - f[L[i] - 1];
+    return res;
 }

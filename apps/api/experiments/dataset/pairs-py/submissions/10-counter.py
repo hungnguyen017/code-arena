@@ -1,10 +1,8 @@
 from collections import Counter
 
 
-def solve():
-    n, k = map(int, input().split())
-    a = list(map(int, input().split()))
-    cnt = Counter(a)
+def count_pairs(nums: list[int], k: int) -> int:
+    cnt = Counter(nums)
     ans = 0
     for v, c in cnt.items():
         w = k - v
@@ -14,7 +12,4 @@ def solve():
         elif v == w:
             # chọn 2 trong c phần tử bằng nhau
             ans += c * (c - 1) // 2
-    print(ans)
-
-
-solve()
+    return ans

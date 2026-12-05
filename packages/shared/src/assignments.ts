@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GradeView } from "./grading";
+import { functionSignatureSchema, normalizeTestCase, type FunctionSignature } from "./signature";
 
 /**
  * Hợp đồng API cho bài tập, bài nộp, kết quả chạy test và chỉ số code.
@@ -17,6 +18,7 @@ export type SubmissionStatus = z.infer<typeof submissionStatusSchema>;
 
 // ---------- Input (body gửi lên) ----------
 
+/** Test case: input = mảng JSON đối số (vd `[1, 2]`), expectedOutput = giá trị JSON trả về (vd `3`). Xem signature.ts. */
 export const testCaseInputSchema = z.object({
   /** Có id = cập nhật test cũ; không có = thêm mới. Test cũ không còn trong danh sách = xoá. */
   id: z.uuid().optional(),
@@ -44,6 +46,8 @@ export const assignmentInputSchema = z
     title: z.string().min(1).max(200),
     statementMd: z.string().min(1),
     language: languageSchema,
+    /** Chữ ký hàm sinh viên phải viết; hệ thống tự gọi hàm với từng test. */
+    signature: functionSignatureSchema,
     templateCode: z.string().nullable(),
     referenceSolution: z.string().nullable(),
     timeLimitMs: z.int().min(100).max(30_000),
@@ -60,6 +64,12 @@ export const assignmentInputSchema = z
   .refine((a) => new Set(a.rubric.map((c) => c.key)).size === a.rubric.length, {
     message: "key tiêu chí bị trùng",
     path: ["rubric"],
+  })
+  .superRefine((a, ctx) => {
+    a.testCases.forEach((t, i) => {
+      const r = normalizeTestCase(a.signature, t.input, t.expectedOutput);
+      if (!r.ok) ctx.addIssue({ code: "custom", message: `Test ${i + 1}: ${r.error}`, path: ["testCases", i] });
+    });
   });
 export type AssignmentInput = z.infer<typeof assignmentInputSchema>;
 
@@ -115,6 +125,8 @@ export type AssignmentDetail = {
   title: string;
   statementMd: string;
   language: Language;
+  /** null = bài cũ kiểu stdin/stdout (không còn chấm được). */
+  signature: FunctionSignature | null;
   templateCode: string | null;
   referenceSolution: string | null;
   timeLimitMs: number;

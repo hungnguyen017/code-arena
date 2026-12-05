@@ -13,6 +13,9 @@
  *   --dir PATH         thư mục dataset (mặc định <cwd>/apps/api/experiments/dataset)
  * Biến môi trường: API_URL (http://localhost:8787), DATABASE_URL, TEACHER_SESSION (tk_tw_check).
  *
+ * Bài tập ở chế độ "viết hàm": assignment.json có `signature`, test = mảng JSON đối số / giá trị trả về,
+ * bài nộp chỉ gồm hàm (backend tự ghép driver khi chấm).
+ *
  * KHÔNG gọi LLM và KHÔNG tạo điểm chuẩn — giảng viên tự chấm tay trên giao diện Thực nghiệm.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -59,7 +62,9 @@ type ManifestItem = {
   expectedVerdict: string;
   note: string;
 };
-type AssignmentJson = { code: string; title: string; language: "python" | "cpp"; [k: string]: unknown };
+type Signature = { functionName: string; params: { name: string; type: string }[]; returnType: string };
+/** Gửi nguyên văn tới POST /api/assignments (assignmentInputSchema) — gồm cả `signature` (chế độ viết hàm). */
+type AssignmentJson = { code: string; title: string; language: "python" | "cpp"; signature: Signature; [k: string]: unknown };
 type Pack = { dir: string; assignment: AssignmentJson; items: (ManifestItem & { source: string })[] };
 
 function loadPacks(): Pack[] {
@@ -70,6 +75,7 @@ function loadPacks(): Pack[] {
     if (!existsSync(aPath)) continue;
     const assignment = JSON.parse(readFileSync(aPath, "utf8")) as AssignmentJson;
     if (ONLY && assignment.code !== ONLY) continue;
+    if (!assignment.signature?.functionName) throw new Error(`${aPath}: thiếu "signature" (bài tập phải ở chế độ viết hàm)`);
     const manifest = JSON.parse(readFileSync(join(DIR, name, "manifest.json"), "utf8")) as { submissions: ManifestItem[] };
     const items = manifest.submissions.map((m) => ({ ...m, source: readFileSync(join(DIR, name, "submissions", m.file), "utf8") }));
     packs.push({ dir: name, assignment, items });
@@ -144,7 +150,8 @@ async function ensureAssignment(pack: Pack): Promise<{ id: string; created: bool
     return { id: found.id, created: false };
   }
   const created = must(await api<{ id: string }>("POST", "/assignments", TEACHER, pack.assignment), `POST /assignments ${pack.assignment.code}`);
-  console.log(`${pack.assignment.code}: đã tạo ${created.id}`);
+  const sig = pack.assignment.signature;
+  console.log(`${pack.assignment.code}: đã tạo ${created.id} — ${sig.functionName}(${sig.params.map((p) => `${p.name}: ${p.type}`).join(", ")}) -> ${sig.returnType}`);
   return { id: created.id, created: true };
 }
 

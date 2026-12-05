@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { AssignmentDetail, AssignmentGradingState, GradebookRow, SubmissionListItem } from "@code-arena/shared";
+import { formatCall, signatureLine, type AssignmentDetail, type AssignmentGradingState, type GradebookRow, type SubmissionListItem } from "@code-arena/shared";
 import { Gradebook } from "@/components/grading/Gradebook";
 import { GradeButton, GradingProgress } from "@/components/grading/GradingControl";
 import { GradingBadge } from "@/components/teacher/GradingBadge";
@@ -186,6 +186,32 @@ export function TeacherAssignmentPage() {
               </ul>
             </dd>
           </dl>
+          {a.signature && (
+            <div className="flex flex-col gap-2">
+              <h4 className="font-semibold">Hàm sinh viên cần viết</h4>
+              <pre className="overflow-auto rounded-md bg-muted p-3 font-mono text-[13px]">{signatureLine(a.signature, a.language)}</pre>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>#</TableHead>
+                    <TableHead>Loại</TableHead>
+                    <TableHead>Lời gọi hàm</TableHead>
+                    <TableHead>Kết quả mong đợi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {a.testCases.map((t, i) => (
+                    <TableRow key={t.id}>
+                      <TableCell>{i + 1}</TableCell>
+                      <TableCell>{t.isSample ? "Mẫu" : "Ẩn"}</TableCell>
+                      <TableCell className="max-w-96 truncate font-mono text-xs">{formatCall(a.signature!, t.input, 120)}</TableCell>
+                      <TableCell className="max-w-64 truncate font-mono text-xs">{t.expectedOutput.length > 120 ? `${t.expectedOutput.slice(0, 119)}…` : t.expectedOutput}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
           {grading && gstate && <GradingProgress state={gstate} />}
           <Separator />
           <h4 className="font-semibold">Đề bài</h4>

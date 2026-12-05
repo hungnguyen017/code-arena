@@ -40,10 +40,42 @@
 ### 3.1 Sinh viên nộp bài → chạy test
 1. `POST /api/assignments/:id/submissions` → lưu `submissions` (status `queued`) → tạo workflow `JudgeSubmission`.
 2. Workflow:
-   - `step: run-tests` — gọi `SandboxRunner.runTests()` với toàn bộ test case, lưu `test_runs`.
+   - `step: run-tests` — `runFunctionTests()` ghép driver vào code SV rồi gọi `SandboxRunner.runTests()` với toàn bộ test case, lưu `test_runs`.
    - `step: metrics` — tính chỉ số tĩnh (mục 6), lưu `code_metrics`.
    - cập nhật `submissions.status = judged`.
 3. Frontend poll `GET /api/submissions/:id` để hiện kết quả test.
+
+### 3.1a Chấm kiểu "viết hàm" (LeetCode)
+Chỉ còn một chế độ chấm: sinh viên **chỉ viết hàm** theo chữ ký giảng viên khai báo, hệ thống tự gọi hàm với từng test
+(không còn chế độ đọc stdin / in stdout).
+
+- **Chữ ký** (`assignments.signature`, `packages/shared/src/signature.ts`): `{ functionName, params: [{name, type}], returnType }`,
+  kiểu: `int long double bool string int[] long[] double[] bool[] string[] int[][]` (`long` = `long long` trong C++).
+  `signature = null` = bài cũ kiểu stdin → chấm báo lỗi `error` ("dạng cũ, không còn hỗ trợ"), "Chạy thử" trả 400 `legacy_assignment`.
+- **Test case**: `input` = mảng JSON các đối số (vd `[[2,7,11,15], 9]`), `expected_output` = giá trị JSON trả về (vd `[0,1]`).
+  Khi tạo/sửa bài, backend kiểm tra theo chữ ký (400 kèm lỗi từng test) và lưu dạng **canonical** `serializeValue`:
+  JSON không khoảng trắng, double in 6 chữ số thập phân (`2.500000`, `-0` → `0.000000`, làm tròn như `toFixed(6)` của JS),
+  bool `true/false`, chuỗi escape như `JSON.stringify`. Code khung để trống → sinh bằng `templateFor(signature, language)`.
+- **Driver** (`apps/api/src/sandbox/driver.ts`, `wrapWithDriver(language, signature, code)`): code gửi sandbox = code SV + driver;
+  `submissions.source_code` vẫn là code gốc (chỉ số code, trùng lặp, AI đều dùng bản gốc). stdin của mỗi test = input canonical;
+  driver in **duy nhất** `serializeValue(returnType, kết quả)` ra stdout, sandbox so khớp (checker `trim`).
+  - *Python*: driver đứng trước, code SV được nhúng dạng chuỗi và chạy bằng `compile(src, "solution.py", "exec")` với
+    `__name__ = "solution"` (khối `if __name__ == "__main__"` không chạy) → số dòng trong traceback / SyntaxError đúng như code SV,
+    traceback bỏ các frame của driver. stdin được đọc hết trước khi nạp code (`input()` ở top-level gặp EOF, không nuốt test);
+    `sys.stdout` trỏ sang stderr trong lúc nạp code và gọi hàm. Đối số được ép theo kiểu (double → `float`), giá trị trả về
+    được kiểm tra kiểu (int không nhận `bool`/`float`; double nhận int); sai kiểu → stdout rỗng (WA) + stderr
+    "Hàm `solve` trả về kiểu str, cần int". Có hỗ trợ `class Solution` kiểu LeetCode.
+  - *C++*: code SV đứng trước (giữ số dòng lỗi biên dịch), driver nối sau: parser JSON tối giản, đối số là biến lvalue đúng kiểu
+    (nhận được `T`, `T&`, `const T&`), `dup2` fd 1 → stderr trong lúc gọi hàm (cả `cout` lẫn `printf`), in double đúng quy tắc
+    `toFixed(6)`. `#define int long long` của SV vẫn chạy (driver dùng `signed main`, tạm `#undef int` trong phần thư viện).
+  - **Verdict**: SV tự viết `main` (C++) → CE "Không viết hàm main…" (không gọi sandbox); Python lỗi cú pháp / không tìm thấy hàm /
+    sai số tham số → CE (driver in thông báo sau dòng đánh dấu `__CODE_ARENA_CE__` trên stderr, `applyDriverVerdicts` đổi thành CE);
+    C++ sai tên / sai chữ ký → lỗi biên dịch kèm giải thích tiếng Việt; sai kiểu trả về (Python) → WA; exception / crash → RE.
+  - "Chạy thử", chấm bài và lời giải mẫu của GV (GV nộp như SV) đều đi qua driver. stdout hiển thị = giá trị trả về đã chuẩn hoá,
+    stderr = print của SV / lỗi.
+  - Kiểm thử local (python3 + clang++/g++): `apps/api/scripts/driver-check.ts` so output driver với `serializeValue`.
+  - Giới hạn đã biết: double ≥ 1e21 in dạng mũ như JS (`1e+21`); output ghi thẳng vào fd 1 trong Python (`os.write(1, …)`) hoặc
+    trong constructor biến toàn cục C++ vẫn lọt vào stdout.
 
 ### 3.2 Giảng viên kích hoạt chấm (hoặc hết hạn nộp)
 Workflow `GradeAssignment(assignmentId)`:
@@ -73,11 +105,12 @@ settings         key(PK), value(jsonb), is_secret(bool), updated_by, updated_at
 assignment_settings  assignment_id(PK), plagiarism_rule(jsonb)   -- ghi đè luật gắn cờ (tuỳ chọn)
 
 assignments      id, code('BT01'), title, statement_md, language('cpp'|'python'),
+                 signature(jsonb),                         -- chữ ký hàm SV viết; null = bài cũ kiểu stdin (không còn chấm)
                  template_code, reference_solution,        -- dùng để phát hiện lộ đáp án
                  time_limit_ms, memory_limit_mb, deadline_at,
                  grading_status('open'|'grading'|'graded'), created_by, created_at
 
-test_cases       id, assignment_id, ord, input, expected_output,
+test_cases       id, assignment_id, ord, input, expected_output,  -- input = mảng JSON đối số, expected = giá trị trả về (canonical)
                  is_sample(bool),                          -- sample: SV thấy được
                  note                                      -- vd "test biên"
 

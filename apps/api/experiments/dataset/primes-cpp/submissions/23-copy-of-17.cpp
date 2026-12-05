@@ -23,21 +23,15 @@ vector<int> sangNguyenTo(int n)
     return dem;
 }
 
-int main()
+vector<int> count_primes(const vector<int>& L, const vector<int>& R)
 {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-    int soTruyVan;
-    cin >> soTruyVan;
-    vector<pair<int, int>> truyVan(soTruyVan);
+    int soTruyVan = L.size();
     int lonNhat = 1;
-    for (auto &tv : truyVan)
-    {
-        cin >> tv.first >> tv.second;
-        lonNhat = max(lonNhat, tv.second);
-    }
+    for (int i = 0; i < soTruyVan; i++)
+        lonNhat = max(lonNhat, R[i]);
     vector<int> dem = sangNguyenTo(lonNhat);
-    for (auto &tv : truyVan)
-        cout << dem[tv.second] - dem[tv.first - 1] << '\n';
-    return 0;
+    vector<int> ketQua(soTruyVan);
+    for (int i = 0; i < soTruyVan; i++)
+        ketQua[i] = dem[R[i]] - dem[L[i] - 1];
+    return ketQua;
 }

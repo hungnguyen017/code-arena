@@ -15,18 +15,12 @@ vector<int> buildPrefix(int limit) {
     return cnt;
 }
 
-int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-    int q;
-    cin >> q;
-    vector<pair<int, int>> qs(q);
+vector<int> count_primes(const vector<int>& L, const vector<int>& R) {
+    int q = L.size();
     int maxR = 1;
-    for (auto &p : qs) {
-        cin >> p.first >> p.second;
-        maxR = max(maxR, p.second);
-    }
+    for (int i = 0; i < q; i++) maxR = max(maxR, R[i]);
     vector<int> cnt = buildPrefix(maxR);
-    for (auto &p : qs) cout << cnt[p.second] - cnt[p.first - 1] << '\n';
-    return 0;
+    vector<int> result(q);
+    for (int i = 0; i < q; i++) result[i] = cnt[R[i]] - cnt[L[i] - 1];
+    return result;
 }

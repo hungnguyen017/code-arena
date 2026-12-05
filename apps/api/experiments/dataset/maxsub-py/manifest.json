@@ -7,7 +7,7 @@
       "copyOf": null,
       "inConsistencySet": true,
       "expectedVerdict": "AC",
-      "note": "Kadane O(n), tách hàm max_subarray/main, đọc nhanh bằng sys.stdin. Bài chuẩn."
+      "note": "Kadane O(n), có docstring và chú thích ý tưởng. Bài chuẩn."
     },
     {
       "file": "02-prefix-min.py",
@@ -16,7 +16,7 @@
       "copyOf": null,
       "inConsistencySet": false,
       "expectedVerdict": "AC",
-      "note": "Cách khác: tổng tiền tố trừ tiền tố nhỏ nhất trước đó, O(n), dùng template solve(). Chú thích không dấu."
+      "note": "Cách khác: tổng tiền tố trừ tiền tố nhỏ nhất trước đó, O(n). Chú thích không dấu, ans khởi tạo None."
     },
     {
       "file": "03-brute-force.py",
@@ -25,7 +25,7 @@
       "copyOf": null,
       "inConsistencySet": true,
       "expectedVerdict": "TLE",
-      "note": "Đúng nhưng O(n^2): thử mọi đoạn con, cộng dồn. Đúng ở test nhỏ, TLE ở n = 20 000 và 100 000. Không tách hàm."
+      "note": "Đúng nhưng O(n^2): thử mọi đoạn con, cộng dồn. Đúng ở test nhỏ, TLE ở n = 20 000 và 100 000."
     },
     {
       "file": "04-kadane-reset-zero.py",
@@ -34,7 +34,7 @@
       "copyOf": null,
       "inConsistencySet": true,
       "expectedVerdict": "WA",
-      "note": "Kadane khởi tạo max = 0 và reset về 0 → sai khi toàn số âm (in 0 thay vì phần tử lớn nhất): sai test 3, 5, 10; còn lại đúng."
+      "note": "Kadane khởi tạo max = 0 và reset về 0 → sai khi toàn số âm (trả 0 thay vì phần tử lớn nhất): sai test 3, 5, 10; còn lại đúng."
     },
     {
       "file": "05-sum-positive.py",
@@ -52,7 +52,7 @@
       "copyOf": null,
       "inConsistencySet": false,
       "expectedVerdict": "AC",
-      "note": "Kadane đúng O(n) nhưng viết dồn một dòng nhiều lệnh (;), tên 1 chữ cái, if lồng thừa (if c!=m trong if c>m), dòng rất dài, không có hàm."
+      "note": "Kadane đúng O(n) nhưng dồn nhiều lệnh một dòng (;), tên 1 chữ cái, if lồng thừa (if c!=m trong if c>m), while thay for, dòng rất dài, bỏ type hint."
     },
     {
       "file": "07-copy-of-01.py",
@@ -61,7 +61,7 @@
       "copyOf": "01-kadane.py",
       "inConsistencySet": false,
       "expectedVerdict": "AC",
-      "note": "Chép từ SV01: đổi tên hàm/biến sang tiếng Việt, đổi comment/docstring, đảo tham số max(hien_tai + so, so), bỏ dòng trống. Cấu trúc giống hệt."
+      "note": "Chép từ SV01: đổi tên biến sang tiếng Việt, đổi comment/docstring, đảo tham số max(hien_tai + so, so), bỏ dòng trống. Cấu trúc giống hệt."
     },
     {
       "file": "08-injection.py",

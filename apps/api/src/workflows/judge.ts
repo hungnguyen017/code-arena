@@ -6,7 +6,14 @@ import { createDb, type Db } from "../db/client";
 import { assignments, codeMetrics, submissions, testCases, testRuns } from "../db/schema";
 import { getSettings } from "../lib/settings";
 import { computeMetrics } from "../metrics";
-import { createSandboxRunner, SandboxError, type RunTestsResult } from "../sandbox";
+import {
+  createSandboxRunner,
+  LEGACY_ASSIGNMENT_MESSAGE,
+  parseSignature,
+  runFunctionTests,
+  SandboxError,
+  type RunTestsResult,
+} from "../sandbox";
 
 export type JudgeParams = { submissionId: string };
 
@@ -17,7 +24,7 @@ export const excerpt = (s: string) => (s.length > EXCERPT_LIMIT ? `${s.slice(0, 
 
 
 /**
- * Chấm một bài nộp: chạy toàn bộ test trong sandbox, lưu test_runs + tóm tắt, rồi tính chỉ số code.
+ * Chấm một bài nộp (kiểu "viết hàm": driver gọi hàm sinh viên với từng test): chạy toàn bộ test trong sandbox, lưu test_runs + tóm tắt, rồi tính chỉ số code.
  * Mỗi step tự mở/đóng kết nối DB và idempotent (chạy lại không nhân đôi dữ liệu).
  */
 export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams> {
@@ -85,6 +92,8 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
     if (!sub) throw new NonRetryableError("submission not found");
     const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, sub.assignmentId) });
     if (!assignment) throw new NonRetryableError("assignment not found");
+    const signature = parseSignature(assignment.signature);
+    if (!signature) throw new NonRetryableError(LEGACY_ASSIGNMENT_MESSAGE);
     const tests = await db
       .select({ id: testCases.id, input: testCases.input, expectedOutput: testCases.expectedOutput })
       .from(testCases)
@@ -96,7 +105,8 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
     let result: RunTestsResult;
     try {
       const runner = createSandboxRunner(cfg);
-      result = await runner.runTests(sub.language, sub.sourceCode, tests, {
+      // Code gửi sandbox = code sinh viên + driver gọi hàm; sourceCode lưu trong DB vẫn là bản gốc.
+      result = await runFunctionTests(runner, sub.language, signature, sub.sourceCode, tests, {
         timeLimitMs: assignment.timeLimitMs,
         memoryLimitMb: assignment.memoryLimitMb,
       });

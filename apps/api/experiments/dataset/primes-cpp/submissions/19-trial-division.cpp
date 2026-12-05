@@ -1,4 +1,5 @@
 #include <iostream>
+#include <vector>
 #include <cmath>
 using namespace std;
 
@@ -9,17 +10,14 @@ bool laSoNguyenTo(int n) {
     return true;
 }
 
-int main() {
-    int q;
-    cin >> q;
-    while (q--) {
-        int l, r;
-        cin >> l >> r;
+vector<int> count_primes(vector<int> L, vector<int> R) {
+    vector<int> kq;
+    for (int t = 0; t < L.size(); t++) {
         int dem = 0;
         // kiem tra tung so trong doan
-        for (int x = l; x <= r; x++)
+        for (int x = L[t]; x <= R[t]; x++)
             if (laSoNguyenTo(x)) dem++;
-        cout << dem << endl;
+        kq.push_back(dem);
     }
-    return 0;
+    return kq;
 }

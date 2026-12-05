@@ -7,7 +7,7 @@
       "copyOf": null,
       "inConsistencySet": false,
       "expectedVerdict": "AC",
-      "note": "Sàng Eratosthenes tới max R + mảng tích luỹ, mỗi truy vấn O(1); tách hàm buildPrefix, I/O nhanh."
+      "note": "Sàng Eratosthenes tới max R + mảng tích luỹ, mỗi truy vấn O(1); tách hàm buildPrefix."
     },
     {
       "file": "18-linear-sieve.cpp",
@@ -16,7 +16,7 @@
       "copyOf": null,
       "inConsistencySet": true,
       "expectedVerdict": "AC",
-      "note": "Sàng tuyến tính (Euler) cố định tới 10^7 với mảng tĩnh, scanf/printf. Phong cách khác SV17."
+      "note": "Sàng tuyến tính (Euler) cố định tới 10^7 với mảng tĩnh, std:: tường minh thay using namespace. Phong cách khác SV17."
     },
     {
       "file": "19-trial-division.cpp",
@@ -25,7 +25,7 @@
       "copyOf": null,
       "inConsistencySet": false,
       "expectedVerdict": "TLE",
-      "note": "Chia thử tới sqrt(x) cho từng số trong [L, R] của mỗi truy vấn, endl mỗi dòng → TLE ở đoạn lớn/nhiều truy vấn."
+      "note": "Chia thử tới sqrt(x) cho từng số trong [L, R] của mỗi truy vấn, nhận vector theo giá trị (copy) → TLE ở đoạn lớn/nhiều truy vấn."
     },
     {
       "file": "20-sieve-forgot-one.cpp",
@@ -52,7 +52,7 @@
       "copyOf": null,
       "inConsistencySet": true,
       "expectedVerdict": "AC",
-      "note": "Đúng và nhanh nhưng macro FOR/ll, mảng toàn cục tên a/b, if lồng 4–5 cấp trên một dòng, toàn bộ trong main, không chú thích."
+      "note": "Đúng và nhanh nhưng macro FOR/ll, mảng toàn cục tên a/b/c, if lồng 4–5 cấp trên một dòng, cả hàm dồn vài dòng, không chú thích."
     },
     {
       "file": "23-copy-of-17.cpp",

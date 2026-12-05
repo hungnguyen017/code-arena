@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CodeMetrics, SubmissionStatus, Verdict } from "./assignments";
 import type { SettingsValues } from "./settings";
+import type { FunctionSignature } from "./signature";
 
 /**
  * Hợp đồng cho phần chấm điểm AI và kết nối Nhóm 1.1.
@@ -166,7 +167,15 @@ export type GradeUpdateInput = z.infer<typeof gradeUpdateInputSchema>;
 
 /** Ngữ cảnh đưa vào AI Harness (backend build từ DB). */
 export type GradingContext = {
-  assignment: { code: string; title: string; statementMd: string; language: "cpp" | "python"; referenceSolution: string | null };
+  assignment: {
+    code: string;
+    title: string;
+    statementMd: string;
+    language: "cpp" | "python";
+    referenceSolution: string | null;
+    /** Chữ ký hàm sinh viên phải viết (bài kiểu "viết hàm"); null/không có = bài cũ kiểu stdin/stdout. */
+    signature?: FunctionSignature | null;
+  };
   rubric: { key: string; name: string; description: string; maxPoints: number }[];
   submission: { id: string; sourceCode: string };
   tests: {

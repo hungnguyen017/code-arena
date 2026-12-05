@@ -1,4 +1,4 @@
-import type { SubmissionDetail } from "@code-arena/shared";
+import type { FunctionSignature, SubmissionDetail } from "@code-arena/shared";
 import { CircleAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -14,13 +14,14 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { getSubmission } from "@/lib/studentApi";
+import { getAssignment, getSubmission } from "@/lib/studentApi";
 import { getGradebook } from "@/lib/teacherApi";
 
 export function SubmissionPage() {
   const { id = "" } = useParams();
   const [s, setS] = useState<SubmissionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [signature, setSignature] = useState<FunctionSignature | undefined>();
 
   const { me } = useAuth();
   const isTeacher = me?.role === "teacher";
@@ -35,6 +36,12 @@ export function SubmissionPage() {
       () => {},
     );
   }, [isTeacher, s?.id, s?.assignmentId, s?.grade?.plagiarismFlag, s?.grade?.gradingRunId]);
+
+  const assignmentId = s?.assignmentId;
+  useEffect(() => {
+    if (!assignmentId) return;
+    getAssignment(assignmentId).then((a) => setSignature(a.signature ?? undefined), () => {});
+  }, [assignmentId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,7 +129,7 @@ export function SubmissionPage() {
       {s.tests.length > 0 && (
         <Card>
           <CardHeader><CardTitle>Kết quả từng test</CardTitle></CardHeader>
-          <CardContent><CodeTestTable tests={s.tests} /></CardContent>
+          <CardContent><CodeTestTable tests={s.tests} signature={signature} /></CardContent>
         </Card>
       )}
 

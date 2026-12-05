@@ -12,3 +12,5 @@ export function createSandboxRunner(cfg: SettingsValues["sandbox"]): SandboxRunn
       throw new SandboxError("Judge0 chưa được hỗ trợ — sẽ làm sau", "config");
   }
 }
+export * from "./driver";
+export * from "./function";
