@@ -1,9 +1,9 @@
 /**
- * Heuristic phát hiện "lộ lời giải" trong văn bản AI trả về.
- * - fenced code (``` hoặc ~~~)
- * - nhiều dòng liên tiếp trông giống code
- * - đoạn code viết liền trên một dòng (nhiều ; { })
- * - trùng dài với lời giải mẫu (n-gram token đã chuẩn hoá)
+ * Heuristic detecting "solution leaks" in AI-returned text.
+ * - fenced code (``` or ~~~)
+ * - many consecutive code-like lines
+ * - code crammed onto a single line (many ; { })
+ * - long overlap with the reference solution (normalized token n-grams)
  */
 
 export const FENCE_RE = /```|~~~/;
@@ -11,7 +11,7 @@ export const FENCE_RE = /```|~~~/;
 const CODE_START =
   /^(#\s*include\b|#\s*define\b|using\s+namespace\b|import\s+\w|from\s+[\w.]+\s+import\b|def\s+\w+\s*\(|class\s+\w+|for\s*\(|for\s+\w+(\s*,\s*\w+)*\s+in\s+.+:$|while\s*\(|while\s+.+:$|if\s*\(|if\s+.+:$|elif\b|else\s*[:{]|else$|try\s*:|except\b.*:$|return\b|(const\s+)?(unsigned\s+)?(int|long|double|float|char|bool|void|auto|string|size_t)\s+[\w*&]+\s*[=;(,[]|(std::)?(vector|map|set|pair)\s*<|std::|cin\s*>>|cout\s*<<|(print|printf|scanf|input)\s*\(|[\w.[\]]+\s*([+\-*/%]?=)\s*[^=\s].*|[\w.]+\s*\(.*\)\s*;?$)/;
 
-/** Một dòng trông giống code. */
+/** A line that looks like code. */
 export function isCodeLike(line: string): boolean {
   const t = line.trim();
   if (!t) return false;
@@ -20,7 +20,7 @@ export function isCodeLike(line: string): boolean {
   return CODE_START.test(t);
 }
 
-/** Số dòng code-like liên tiếp dài nhất. */
+/** Length of the longest run of consecutive code-like lines. */
 export function longestCodeRun(text: string): number {
   let best = 0;
   let cur = 0;
@@ -31,7 +31,7 @@ export function longestCodeRun(text: string): number {
   return best;
 }
 
-/** Code viết liền một dòng: ≥ 6 ký tự ; { } và có = hoặc (. */
+/** Single-line code: at least 6 of the characters ; { } and contains = or ( */
 export function looksLikeInlineCode(text: string): boolean {
   const n = (text.match(/[;{}]/g) ?? []).length;
   return n >= 6 && /[=(]/.test(text);
@@ -56,7 +56,7 @@ export function ngramSet(tokens: string[], n = NGRAM): Set<string> {
   return set;
 }
 
-/** Số token của `text` nằm trong một n-gram cũng xuất hiện trong lời giải mẫu. */
+/** Number of tokens of `text` that lie in an n-gram also present in the reference solution. */
 export function overlapTokens(text: string, refGrams: Set<string>, n = NGRAM): number {
   const t = tokenize(text);
   if (t.length < n || refGrams.size === 0) return 0;
@@ -78,8 +78,8 @@ export function buildReference(src: string | null, language: "cpp" | "python"): 
   return { grams: ngramSet(tokens), tokenCount: tokens.length };
 }
 
-/** Ngưỡng cho nhận xét SV: trùng ≥ 16 token (≈ 2 câu lệnh), hoặc ≥ 60% lời giải nếu lời giải rất ngắn. */
+/** Threshold for student feedback: overlap of at least 16 tokens (about 2 statements), or at least 60% of the solution if it is very short. */
 export const feedbackOverlapThreshold = (ref: Reference) => Math.min(16, Math.max(NGRAM, Math.ceil(ref.tokenCount * 0.6)));
 
-/** Ngưỡng cho expected_answer (chỉ GV xem, được trích code): chỉ chặn khi gần như cả lời giải (≥ 50% và ≥ 24 token). */
+/** Threshold for expected_answer (teacher-only, code excerpts allowed): block only when it is nearly the whole solution (at least 50% and 24 tokens). */
 export const vivaOverlapThreshold = (ref: Reference) => Math.max(24, Math.ceil(ref.tokenCount * 0.5));

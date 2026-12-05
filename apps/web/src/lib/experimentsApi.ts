@@ -19,7 +19,7 @@ export const cancelExperiment = (id: string) => request<unknown>(`/experiments/$
 export const deleteExperiment = (id: string) => request<unknown>(`/experiments/${id}`, { method: "DELETE" });
 export const exportCsvUrl = (id: string) => `/api/experiments/${id}/export.csv`;
 
-/** `isDataset` do backend thêm vào AssignmentSummary/Detail; đọc an toàn kể cả khi kiểu chưa có. */
+/** `isDataset` is added by the backend to AssignmentSummary/Detail; read it safely even if the type does not have it yet. */
 export const isDatasetAssignment = (a: object): boolean => (a as { isDataset?: boolean }).isDataset === true;
 
 export const CATEGORY_LABEL: Record<DatasetCategory, string> = {

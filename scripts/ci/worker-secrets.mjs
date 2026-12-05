@@ -1,11 +1,11 @@
-// Gom các Worker secret từ biến môi trường (GitHub Secrets) thành JSON cho `wrangler secret bulk`.
-// Chỉ đưa các biến có giá trị; ONLINECOMPILER_API_KEY là tuỳ chọn (có thể nhập trong trang Cài đặt).
+// Collect Worker secrets from environment variables (GitHub Secrets) into JSON for `wrangler secret bulk`.
+// Only variables with a value are included; ONLINECOMPILER_API_KEY is optional (it can be entered on the Settings page).
 const REQUIRED = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SETTINGS_ENC_KEY", "BOOTSTRAP_TEACHER_EMAIL"];
 const OPTIONAL = ["ONLINECOMPILER_API_KEY"];
 
 const missing = REQUIRED.filter((k) => !process.env[k]);
 if (missing.length) {
-  console.error(`Thiếu GitHub secret: ${missing.join(", ")}`);
+  console.error(`Missing GitHub secret: ${missing.join(", ")}`);
   process.exit(1);
 }
 const out = {};

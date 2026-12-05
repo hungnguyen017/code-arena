@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """
-Sinh test case (tất định) cho bộ dữ liệu thực nghiệm và kiểm tra cục bộ các bài nộp — chế độ "viết hàm".
+Generate (deterministic) test cases for the experiment dataset and check submissions locally, in "write a function" mode.
 
-    python3 apps/api/experiments/dataset/build.py            # sinh lại testCases trong mọi assignment.json
-    python3 apps/api/experiments/dataset/build.py --check    # chạy mọi bài nộp với test, so với expectedVerdict
-        [--slack 1.5]   nhân giới hạn thời gian (máy chậm)
+    python3 apps/api/experiments/dataset/build.py            # regenerate testCases in every assignment.json
+    python3 apps/api/experiments/dataset/build.py --check    # run every submission against the tests and compare with expectedVerdict
+        [--slack 1.5]   multiply the time limit (slow machine)
         [--only maxsub-py]
 
-- Test = {"input": mảng JSON đối số, "expectedOutput": giá trị JSON trả về}, cả hai ở dạng canonical
-  (giống normalizeTestCase của packages/shared/src/signature.ts).
-- Input sinh bằng random.Random(seed cố định) → chạy lại cho kết quả y hệt.
-- Mọi chương trình (lời giải mẫu lẫn bài nộp) đều được ghép driver bằng đúng wrapWithDriver của backend
-  (apps/api/src/sandbox/driver.ts, qua tools.ts) → chạy cục bộ giống hệt sandbox. Expected output = output
-  của referenceSolution đã ghép driver.
-- --check còn chạy thuật toán Mock Nhóm 1.1 (apps/api/src/similarity/mock.ts) trên bài nộp của từng đề và kiểm
-  tra bài chép + bài gốc ở mức 'high', các bài khác không 'high'.
-- --check chỉ là kiểm tra nhanh trên máy (thời gian đo cục bộ, nhân hệ số --slack); kết quả chính thức là
-  verdict của sandbox sau khi seed.
+- Test = {"input": JSON array of arguments, "expectedOutput": JSON return value}, both in canonical form
+  (same as normalizeTestCase in packages/shared/src/signature.ts).
+- Inputs are generated with random.Random(fixed seed), so re-running gives identical results.
+- Every program (reference solution and submissions) gets the driver attached using the backend's own wrapWithDriver
+  (apps/api/src/sandbox/driver.ts, via tools.ts), so local runs match the sandbox. Expected output = output
+  of the referenceSolution with the driver attached.
+- --check also runs the Group 1.1 mock algorithm (apps/api/src/similarity/mock.ts) on each assignment's submissions and checks
+  that plagiarized + original submissions are 'high' and the others are not 'high'.
+- --check is only a quick local check (times measured locally, scaled by --slack); the official result is the
+  sandbox verdict after seeding.
 """
 import json
 import os
@@ -33,12 +33,12 @@ ASSIGNMENTS = ["maxsub-py", "pairs-py", "primes-cpp"]
 
 
 def dumps(v):
-    """JSON không khoảng trắng — trùng serializeValue với số nguyên / mảng số nguyên."""
+    """JSON without whitespace; matches serializeValue for integers / integer arrays."""
     return json.dumps(v, separators=(",", ":"))
 
 
 # ---------------------------------------------------------------- generators
-# Mỗi generator trả về list (args, isSample, note); args là list đối số theo thứ tự tham số.
+# Each generator returns a list of (args, isSample, note); args is the list of arguments in parameter order.
 
 def gen_maxsub():
     rnd = random.Random(20261201)
@@ -106,13 +106,13 @@ def gen_primes():
 GENERATORS = {"maxsub-py": gen_maxsub, "pairs-py": gen_pairs, "primes-cpp": gen_primes}
 
 
-# ---------------------------------------------------------------- tools.ts (driver + mock 1.1 của backend)
+# ---------------------------------------------------------------- tools.ts (backend driver + mock 1.1)
 
 _TOOLS = None
 
 
 def tools_bundle():
-    """Bundle tools.ts một lần (esbuild trong node_modules của repo)."""
+    """Bundle tools.ts once (esbuild from the repo's node_modules)."""
     global _TOOLS
     if _TOOLS is None:
         out = os.path.join(tempfile.mkdtemp(prefix="dataset-tools-"), "tools.mjs")
@@ -120,7 +120,7 @@ def tools_bundle():
                             "--format=esm", f"--outfile={out}", "--log-level=warning"],
                            cwd=REPO, capture_output=True, text=True)
         if r.returncode != 0:
-            raise SystemExit(f"không bundle được tools.ts:\n{r.stderr}")
+            raise SystemExit(f"could not bundle tools.ts:\n{r.stderr}")
         _TOOLS = out
     return _TOOLS
 
@@ -128,13 +128,13 @@ def tools_bundle():
 def tool(req):
     r = subprocess.run(["node", tools_bundle()], input=json.dumps(req), capture_output=True, text=True)
     if r.returncode != 0:
-        raise SystemExit(f"tools.ts {req['cmd']} lỗi:\n{r.stderr}")
+        raise SystemExit(f"tools.ts {req['cmd']} failed:\n{r.stderr}")
     return r.stdout
 
 
 def lang(a):
-    """Ngôn ngữ của đề trong bộ dữ liệu (mỗi đề chỉ một ngôn ngữ: languages = [lang])."""
-    assert len(a["languages"]) == 1, f"{a['code']}: bộ dữ liệu cần đúng một ngôn ngữ / đề"
+    """Language of an assignment in the dataset (each assignment has exactly one language: languages = [lang])."""
+    assert len(a["languages"]) == 1, f"{a['code']}: the dataset needs exactly one language per assignment"
     return a["languages"][0]
 
 
@@ -148,7 +148,7 @@ def cxx():
     for c in ("clang++", "g++"):
         if shutil.which(c):
             return c
-    raise SystemExit("cần clang++ hoặc g++")
+    raise SystemExit("clang++ or g++ is required")
 
 
 STDCXX_HEADERS = ("algorithm bitset cassert climits cmath cstdint cstdio cstdlib cstring deque functional iomanip "
@@ -157,7 +157,7 @@ STDCXX_HEADERS = ("algorithm bitset cassert climits cmath cstdint cstdio cstdlib
 
 
 class Program:
-    """Chương trình đã ghép driver: đọc mảng đối số JSON từ stdin, in giá trị trả về."""
+    """Program with the driver attached: reads the JSON argument array from stdin, prints the return value."""
 
     def __init__(self, a, student_code, workdir):
         w = wrap(a, student_code)
@@ -174,7 +174,7 @@ class Program:
             with open(src, "w") as f:
                 f.write(source)
             exe = os.path.join(workdir, "main")
-            # clang/libc++ trên macOS không có <bits/stdc++.h> (chỉ GCC có) → tạo header thay thế.
+            # clang/libc++ on macOS has no <bits/stdc++.h> (GCC only), so create a replacement header.
             os.makedirs(os.path.join(workdir, "inc", "bits"), exist_ok=True)
             with open(os.path.join(workdir, "inc", "bits", "stdc++.h"), "w") as f:
                 f.write("".join(f"#include <{h}>\n" for h in STDCXX_HEADERS))
@@ -191,7 +191,7 @@ class Program:
         except subprocess.TimeoutExpired:
             return "TLE", None, time.time() - t0, ""
         dt = time.time() - t0
-        if self.ce_marker in r.stderr:  # driver báo lỗi kiểu CE (SyntaxError, sai tên/chữ ký hàm)
+        if self.ce_marker in r.stderr:  # driver reported a CE-type error (SyntaxError, wrong function name/signature)
             return "CE", None, dt, r.stderr
         if r.returncode != 0:
             return "RE", r.stdout, dt, r.stderr
@@ -210,7 +210,7 @@ def build(names):
         with tempfile.TemporaryDirectory() as d:
             prog = Program(a, a["referenceSolution"], d)
             if prog.compile_error:
-                raise SystemExit(f"{name}: reference không biên dịch được\n{prog.compile_error}")
+                raise SystemExit(f"{name}: reference failed to compile\n{prog.compile_error}")
             tests = []
             for args, sample, note in GENERATORS[name]():
                 assert len(args) == n_params
@@ -219,11 +219,11 @@ def build(names):
                 if st != "OK":
                     raise SystemExit(f"{name}: reference {st} on test '{note}'\n{err[-2000:]}")
                 expected = out.strip()
-                # phải đã là canonical: normalizeTestCase không được đổi gì
+                # must already be canonical: normalizeTestCase must not change anything
                 norm = json.loads(tool({"cmd": "normalize", "signature": a["signature"], "input": inp,
                                         "expectedOutput": expected}))
                 if not norm.get("ok") or norm["input"] != inp or norm["expectedOutput"] != expected:
-                    raise SystemExit(f"{name}: test '{note}' không canonical: {str(norm)[:300]}")
+                    raise SystemExit(f"{name}: test '{note}' is not canonical: {str(norm)[:300]}")
                 tests.append({"input": inp, "expectedOutput": expected, "isSample": sample, "note": note})
                 print(f"  {name} test {len(tests):2d} in {len(inp):>8} B  out {len(expected):>6} B  "
                       f"ref {dt * 1000:6.0f} ms  {note}")
@@ -237,11 +237,11 @@ def build(names):
 
 
 def similarity(a, items, sources):
-    """Mock Nhóm 1.1 trên các bài nộp của một đề; trả về {file: (risk, sim, matched_file)}."""
+    """Group 1.1 mock on one assignment's submissions; returns {file: (risk, sim, matched_file)}."""
     req = {
         "assignment_id": a["code"],
         "language": lang(a),
-        # Code khung = templateFor(signature, language), giống backend gửi Nhóm 1.1.
+        # Starter code = templateFor(signature, language), same as what the backend sends to Group 1.1.
         "template_code": tool({"cmd": "template", "language": lang(a), "signature": a["signature"]}),
         "submissions": [{"submission_id": it["file"], "student_id": it["label"], "source_code": sources[it["file"]]}
                         for it in items],
@@ -282,12 +282,12 @@ def check(names, slack):
             bad += not ok
             item["_local"] = f"{overall} {passed}/{len(verdicts)}"
             print(f"  {'ok ' if ok else 'BAD'} {item['label']:8} {item['category']:12} {overall:3} "
-                  f"{passed:2}/{len(verdicts)} (mong đợi {item['expectedVerdict']})  max {max(times or [0]) * 1000:5.0f} ms  "
+                  f"{passed:2}/{len(verdicts)} (expected {item['expectedVerdict']})  max {max(times or [0]) * 1000:5.0f} ms  "
                   f"{' '.join(verdicts)}")
 
         sims = similarity(a, manifest["submissions"], sources)
         sources_of_copies = {it["copyOf"] for it in manifest["submissions"] if it["copyOf"]}
-        print("  -- trùng lặp (Mock Nhóm 1.1)")
+        print("  -- similarity (Group 1.1 mock)")
         by_file = {it["file"]: it["label"] for it in manifest["submissions"]}
         for it in manifest["submissions"]:
             risk, sim, other = sims[it["file"]]
@@ -295,8 +295,8 @@ def check(names, slack):
             ok = (risk == "high") == should_high
             bad += not ok
             print(f"  {'ok ' if ok else 'BAD'} {it['label']:8} {it['category']:12} {risk:6} {sim:5}%  "
-                  f"giống nhất {by_file.get(other, '-')}")
-    print(f"\n{bad} mục lệch (verdict hoặc mức trùng lặp)")
+                  f"most similar {by_file.get(other, '-')}")
+    print(f"\n{bad} items differ (verdict or similarity level)")
     return bad
 
 

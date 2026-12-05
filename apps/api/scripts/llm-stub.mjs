@@ -1,27 +1,27 @@
 #!/usr/bin/env node
 /**
- * LLM stub — giả lập API OpenAI (Chat Completions) để demo AI Harness khi chưa có API key.
- * Không phụ thuộc thư viện ngoài.
+ * LLM stub: emulates the OpenAI API (Chat Completions) to demo the AI Harness without an API key.
+ * No external dependencies.
  *
- * Chạy:
- *   node apps/api/scripts/llm-stub.mjs            # cổng mặc định 8899
- *   PORT=9000 node apps/api/scripts/llm-stub.mjs   # hoặc: node apps/api/scripts/llm-stub.mjs 9000
- * Rồi trong Settings → LLM:
+ * Run:
+ *   node apps/api/scripts/llm-stub.mjs            # default port 8899
+ *   PORT=9000 node apps/api/scripts/llm-stub.mjs   # or: node apps/api/scripts/llm-stub.mjs 9000
+ * Then in Settings → LLM:
  *   Base URL: http://localhost:8899/v1   API key: stub   Model: stub-grader
  *
- * Hành vi:
- *   GET  /v1/models            → danh sách model giả (stub-grader).
+ * Behavior:
+ *   GET  /v1/models            → fake model list (stub-grader).
  *   POST /v1/chat/completions  →
- *     - có `tools` và chưa có message role "tool" → trả tool_calls gọi cả 3 tool;
- *     - ngược lại → trả JSON chấm điểm hợp lệ theo schema:
- *         key tiêu chí lấy từ enum trong response_format.json_schema (hoặc từ khối rubric),
- *         điểm tối đa lấy từ khối rubric trong tin nhắn user: "- [key] Tên — tối đa X điểm: ...",
- *         tiêu chí đúng đắn (key chứa correct/dung/test/accura… hoặc tiêu chí đầu tiên) = max × passed/total
- *           (passed/total lấy từ kết quả tool xem_ket_qua_chay_test hoặc dòng "Số test đạt: p/t"),
- *         tiêu chí khác = 80% điểm tối đa (làm tròn 0.25);
- *         nếu kết quả tool lay_bao_cao_tu_nhom_1_1 có flagged = true → plagiarism_flag = true và
- *           viva_question_count câu hỏi nhắm vào khoảng matched_lines đầu tiên.
- *   STUB_DELAY_MS=500 để giả lập độ trễ.
+ *     - has `tools` and no message with role "tool" yet → returns tool_calls calling all 3 tools;
+ *     - otherwise → returns grading JSON valid for the schema:
+ *         criterion keys come from the enum in response_format.json_schema (or from the rubric block),
+ *         max scores come from the rubric block in the user message: "- [key] Tên — tối đa X điểm: ...",
+ *         correctness criterion (key contains correct/dung/test/accura… or the first criterion) = max × passed/total
+ *           (passed/total from the xem_ket_qua_chay_test tool result or the "Số test đạt: p/t" line),
+ *         other criteria = 80% of max score (rounded to 0.25);
+ *         if the lay_bao_cao_tu_nhom_1_1 tool result has flagged = true → plagiarism_flag = true and
+ *           viva_question_count questions targeting the first matched_lines range.
+ *   STUB_DELAY_MS=500 to simulate latency.
  */
 import { createServer } from "node:http";
 

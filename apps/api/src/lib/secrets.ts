@@ -1,6 +1,6 @@
 /**
- * Mã hoá bí mật (API key) bằng AES-256-GCM trước khi lưu DB.
- * Khoá lấy từ Worker secret SETTINGS_ENC_KEY (32 byte, base64).
+ * Encrypts secrets (API keys) with AES-256-GCM before storing them in the DB.
+ * The key comes from the Worker secret SETTINGS_ENC_KEY (32 bytes, base64).
  */
 
 const b64 = {

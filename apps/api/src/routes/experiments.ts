@@ -26,18 +26,18 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const isUuid = (s: string) => UUID_RE.test(s);
 const instanceId = (experimentId: string) => `exp-${experimentId}`;
 
-/** Thực nghiệm A/B/C (đề bài mục 4): bộ dữ liệu, điểm chuẩn, chạy thí nghiệm, chỉ số. Chỉ GV. */
+/** A/B/C experiments (assignment spec section 4): dataset, ground-truth scores, experiment runs, metrics. Teachers only. */
 export const experimentRoutes = new Hono<AppEnv>();
 
 experimentRoutes.use("*", requireTeacher);
 
-// ---------------------------------------------------------------- Bộ dữ liệu
+// ---------------------------------------------------------------- Dataset
 
-experimentRoutes.get("/dataset", returns(datasetSchema, { summary: "Bộ dữ liệu thực nghiệm" }), async (c) => {
+experimentRoutes.get("/dataset", returns(datasetSchema, { summary: "Experiment dataset" }), async (c) => {
   return c.json(publicDataset(await loadDataset(c.var.db, c.env)));
 });
 
-experimentRoutes.put("/dataset/items/:submissionId/ground-truth", returns(datasetItemSchema, { summary: "Lưu điểm chuẩn của một bài" }), jsonBody(groundTruthInputSchema), async (c) => {
+experimentRoutes.put("/dataset/items/:submissionId/ground-truth", returns(datasetItemSchema, { summary: "Save ground-truth score of one submission" }), jsonBody(groundTruthInputSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -70,7 +70,7 @@ experimentRoutes.put("/dataset/items/:submissionId/ground-truth", returns(datase
   return c.json(publicItem(updated));
 });
 
-experimentRoutes.patch("/dataset/items/:submissionId", returns(datasetItemSchema, { summary: "Sửa nhãn / tập ổn định của một bài" }), jsonBody(datasetItemPatchSchema), async (c) => {
+experimentRoutes.patch("/dataset/items/:submissionId", returns(datasetItemSchema, { summary: "Edit label / stable set of one submission" }), jsonBody(datasetItemPatchSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -91,8 +91,8 @@ experimentRoutes.patch("/dataset/items/:submissionId", returns(datasetItemSchema
   return c.json(publicItem(item));
 });
 
-/** Quét trùng lặp Nhóm 1.1 cho một bài tập trong bộ dữ liệu (không chấm AI, không ghi grades). */
-experimentRoutes.post("/dataset/:assignmentId/scan", returns(instanceIdSchema, { status: 202, summary: "Quét trùng lặp cho bài tập trong bộ dữ liệu" }), async (c) => {
+/** Group 1.1 similarity scan for an assignment in the dataset (no AI grading, does not write grades). */
+experimentRoutes.post("/dataset/:assignmentId/scan", returns(instanceIdSchema, { status: 202, summary: "Run similarity scan for a dataset assignment" }), async (c) => {
   const assignmentId = c.req.param("assignmentId");
   if (!isUuid(assignmentId)) return c.json({ error: "not_found" }, 404);
   const a = await c.var.db.query.assignments.findFirst({
@@ -110,9 +110,9 @@ experimentRoutes.post("/dataset/:assignmentId/scan", returns(instanceIdSchema, {
   return c.json({ instanceId: id }, 202);
 });
 
-// ---------------------------------------------------------------- Thí nghiệm
+// ---------------------------------------------------------------- Experiments
 
-experimentRoutes.get("/", returns(z.array(experimentSummarySchema), { summary: "Danh sách thực nghiệm" }), async (c) => {
+experimentRoutes.get("/", returns(z.array(experimentSummarySchema), { summary: "List experiments" }), async (c) => {
   const db = c.var.db;
   const rows = await db.select().from(experiments).orderBy(desc(experiments.createdAt));
   const counts = await runCounts(
@@ -122,12 +122,12 @@ experimentRoutes.get("/", returns(z.array(experimentSummarySchema), { summary: "
   return c.json<ExperimentSummary[]>(rows.map((e) => toSummary(e, counts.get(e.id))));
 });
 
-experimentRoutes.post("/", returns(experimentSummarySchema, { status: 201, summary: "Tạo và chạy thực nghiệm" }), jsonBody(experimentInputSchema), async (c) => {
+experimentRoutes.post("/", returns(experimentSummarySchema, { status: 201, summary: "Create and run experiment" }), jsonBody(experimentInputSchema), async (c) => {
   const body = c.req.valid("json");
   const input = body;
   const db = c.var.db;
 
-  // Một thí nghiệm tại một thời điểm (dùng chung hạn mức gọi LLM).
+  // One experiment at a time (shares the LLM rate limit).
   const [active] = await db
     .select({ id: experiments.id })
     .from(experiments)
@@ -184,7 +184,7 @@ experimentRoutes.post("/", returns(experimentSummarySchema, { status: 201, summa
   return c.json(toSummary(e!, undefined), 201);
 });
 
-experimentRoutes.get("/:id", returns(experimentDetailSchema, { summary: "Chi tiết thực nghiệm + chỉ số" }), async (c) => {
+experimentRoutes.get("/:id", returns(experimentDetailSchema, { summary: "Experiment detail + metrics" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -205,7 +205,7 @@ experimentRoutes.get("/:id", returns(experimentDetailSchema, { summary: "Chi ti�
   });
 });
 
-experimentRoutes.post("/:id/cancel", returns(experimentSummarySchema, { summary: "Huỷ thực nghiệm đang chạy" }), async (c) => {
+experimentRoutes.post("/:id/cancel", returns(experimentSummarySchema, { summary: "Cancel running experiment" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -217,7 +217,7 @@ experimentRoutes.post("/:id/cancel", returns(experimentSummarySchema, { summary:
     .update(experiments)
     .set({ status: "cancelled", finishedAt: new Date(), resumeAt: null })
     .where(and(eq(experiments.id, id), inArray(experiments.status, ACTIVE_STATUSES)));
-  // Dừng ngay cả khi đang ngủ chờ hạn mức (mỗi step cũng tự kiểm tra trạng thái).
+  // Stop even while sleeping on the rate limit (each step also checks the status itself).
   try {
     const inst = await c.env.EXPERIMENT_WORKFLOW.get(instanceId(id));
     await inst.terminate();
@@ -227,7 +227,7 @@ experimentRoutes.post("/:id/cancel", returns(experimentSummarySchema, { summary:
   return c.json(await loadSummary(db, id));
 });
 
-experimentRoutes.delete("/:id", returns(okSchema, { summary: "Xoá thực nghiệm" }), async (c) => {
+experimentRoutes.delete("/:id", returns(okSchema, { summary: "Delete experiment" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -236,7 +236,7 @@ experimentRoutes.delete("/:id", returns(okSchema, { summary: "Xoá thực nghi�
   if (ACTIVE_STATUSES.includes(e.status as (typeof ACTIVE_STATUSES)[number]))
     return c.json({ error: "experiment_running" }, 409);
   await db.transaction(async (tx) => {
-    // grading_runs.experiment_run_id là ON DELETE SET NULL → xoá trước để không còn lần chấm mồ côi.
+    // grading_runs.experiment_run_id is ON DELETE SET NULL: delete first so no orphaned grading runs remain.
     const runIds = tx.select({ id: experimentRuns.id }).from(experimentRuns).where(eq(experimentRuns.experimentId, id));
     await tx.delete(gradingRuns).where(inArray(gradingRuns.experimentRunId, runIds));
     await tx.delete(experiments).where(eq(experiments.id, id));
@@ -244,7 +244,7 @@ experimentRoutes.delete("/:id", returns(okSchema, { summary: "Xoá thực nghi�
   return c.json({ ok: true });
 });
 
-experimentRoutes.get("/:id/export.csv", returnsRaw("text/csv", { summary: "Xuất kết quả CSV" }), async (c) => {
+experimentRoutes.get("/:id/export.csv", returnsRaw("text/csv", { summary: "Export results as CSV" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -252,7 +252,7 @@ experimentRoutes.get("/:id/export.csv", returnsRaw("text/csv", { summary: "Xuấ
   if (!e) return c.json({ error: "not_found" }, 404);
   const runs = await loadRuns(db, c.env, e);
 
-  // Cột tiêu chí: hợp các key rubric của mọi bài tập có mặt (giữ thứ tự xuất hiện).
+  // Criteria columns: union of rubric keys across all assignments present (keeping order of appearance).
   const ds = await loadDataset(db, c.env, { submissionIds: [...new Set(runs.map((r) => r.row.submissionId))] });
   const keys: string[] = [];
   for (const a of ds.assignments) for (const r of a.rubric) if (!keys.includes(r.key)) keys.push(r.key);

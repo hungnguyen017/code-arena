@@ -3,7 +3,7 @@ import postgres from "postgres";
 import * as schema from "./schema";
 
 export function createDb(connectionString: string) {
-  // Hyperdrive đã gộp kết nối phía Cloudflare; mỗi request chỉ cần vài kết nối.
+  // Hyperdrive already pools connections on the Cloudflare side; each request only needs a few connections.
   const client = postgres(connectionString, { max: 5, fetch_types: false });
   return { db: drizzle(client, { schema }), client };
 }

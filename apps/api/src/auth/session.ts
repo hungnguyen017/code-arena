@@ -40,7 +40,7 @@ async function findUserBySession(db: Db, token: string): Promise<User | null> {
   return rows[0]?.user ?? null;
 }
 
-/** Gắn c.var.user (hoặc null) cho mọi request. */
+/** Attaches c.var.user (or null) to every request. */
 export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE);
   c.set("user", token ? await findUserBySession(c.var.db, token) : null);

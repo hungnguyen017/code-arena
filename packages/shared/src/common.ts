@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * Enum dùng chung giữa assignments.ts và grading.ts (tách riêng để hai file không import vòng lẫn nhau).
- * Được re-export từ assignments.ts.
+ * Enums shared between assignments.ts and grading.ts (kept separate so the two files do not import each other circularly).
+ * Re-exported from assignments.ts.
  */
 
 export const languageSchema = z.enum(["cpp", "python"]);
@@ -14,5 +14,5 @@ export type Verdict = z.infer<typeof verdictSchema>;
 export const submissionStatusSchema = z.enum(["queued", "running", "judged", "error"]);
 export type SubmissionStatus = z.infer<typeof submissionStatusSchema>;
 
-/** Thông tin rút gọn của sinh viên kèm theo bài nộp. */
+/** Brief student info attached to a submission. */
 export const studentRefSchema = z.object({ id: z.string(), name: z.string(), email: z.string() });

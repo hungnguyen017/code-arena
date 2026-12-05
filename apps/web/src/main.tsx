@@ -31,7 +31,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="assignments/new" element={teacher(<AssignmentEditorPage />)} />
             <Route path="assignments/:id/edit" element={teacher(<AssignmentEditorPage />)} />
             <Route path="assignments/:id" element={<AssignmentPage />} />
-            {/* Dùng chung cho GV và SV — API trả dữ liệu theo vai trò. */}
+            {/* Shared by teachers and students; the API returns data by role. */}
             <Route path="submissions/:id" element={<SubmissionPage />} />
             <Route path="*" element={<HomePage />} />
           </Route>

@@ -7,15 +7,15 @@ export { languageSchema, submissionStatusSchema, verdictSchema };
 export type { Language, SubmissionStatus, Verdict } from "./common";
 
 /**
- * Hợp đồng API cho bài tập, bài nộp, kết quả chạy test và chỉ số code.
- * Backend validate body bằng các schema *Input; frontend dùng các type *Response.
+ * API contract for assignments, submissions, test run results and code metrics.
+ * The backend validates bodies with the *Input schemas; the frontend uses the *Response types.
  */
 
-// ---------- Input (body gửi lên) ----------
+// ---------- Input (request body) ----------
 
-/** Test case: input = mảng JSON đối số (vd `[1, 2]`), expectedOutput = giá trị JSON trả về (vd `3`). Xem signature.ts. */
+/** Test case: input = JSON array of arguments (e.g. `[1, 2]`), expectedOutput = JSON return value (e.g. `3`). See signature.ts. */
 export const testCaseInputSchema = z.object({
-  /** Có id = cập nhật test cũ; không có = thêm mới. Test cũ không còn trong danh sách = xoá. */
+  /** With id = update existing test; without = add new. Existing tests missing from the list = deleted. */
   id: z.uuid().optional(),
   input: z.string().max(1_000_000),
   expectedOutput: z.string().max(64_000),
@@ -40,14 +40,14 @@ export const assignmentInputSchema = z
     code: z.string().min(1).max(20),
     title: z.string().min(1).max(200),
     statementMd: z.string().min(1),
-    /** Ngôn ngữ sinh viên được chọn khi làm bài (mặc định cả hai). */
+    /** Languages students may choose when solving (both by default). */
     languages: z.array(languageSchema).min(1).refine((l) => new Set(l).size === l.length, "trùng ngôn ngữ"),
-    /** Chữ ký hàm sinh viên phải viết; hệ thống tự gọi hàm với từng test. */
+    /** Function signature students must write; the system calls the function with each test. */
     signature: functionSignatureSchema,
     referenceSolution: z.string().nullable(),
     timeLimitMs: z.int().min(100).max(30_000),
     memoryLimitMb: z.int().min(16).max(512),
-    /** ISO 8601 hoặc null (không hạn). */
+    /** ISO 8601 or null (no deadline). */
     deadlineAt: z.iso.datetime({ offset: true }).nullable(),
     testCases: z.array(testCaseInputSchema).min(1).max(32),
     rubric: z.array(rubricCriterionInputSchema).min(1).max(10),
@@ -71,12 +71,12 @@ export type AssignmentInput = z.infer<typeof assignmentInputSchema>;
 export const submitInputSchema = z.object({ language: languageSchema, sourceCode: z.string().min(1).max(100_000) });
 export type SubmitInput = z.infer<typeof submitInputSchema>;
 
-/** "Chạy thử": chạy với test mẫu, không lưu. */
+/** "Trial run": run against sample tests, not saved. */
 export const runInputSchema = z.object({ language: languageSchema, sourceCode: z.string().min(1).max(100_000) });
 export type RunInput = z.infer<typeof runInputSchema>;
 
 // ---------- Response ----------
-// Schema response chỉ dùng cho tài liệu OpenAPI (không validate lúc chạy); type = z.infer.
+// Response schemas are only used for OpenAPI docs (not validated at runtime); type = z.infer.
 
 export const testCaseSchema = z
   .object({
@@ -114,26 +114,26 @@ export const assignmentSummarySchema = z
     deadlineAt: z.string().nullable(),
     gradingStatus: gradingStatusSchema,
     testCaseCount: z.number(),
-    /** GV: số sinh viên đã nộp. SV: số lần mình đã nộp. */
+    /** Teacher: number of students who submitted. Student: number of own submissions. */
     submissionCount: z.number(),
-    /** Chỉ SV: trạng thái bài nộp mới nhất của mình. */
+    /** Student only: status of own latest submission. */
     myLatest: z.object({ id: z.string(), status: submissionStatusSchema, verdict: verdictSchema.nullable() }).nullable(),
-    /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+    /** Belongs to the experiment dataset (visible to teachers only; not officially graded). */
     isDataset: z.boolean(),
   })
   .meta({ id: "AssignmentSummary" });
 export type AssignmentSummary = z.infer<typeof assignmentSummarySchema>;
 
-/** GV thấy đủ; SV: referenceSolution = null, testCases chỉ gồm test mẫu. */
+/** Teacher sees everything; student: referenceSolution = null, testCases only include sample tests. */
 export const assignmentDetailSchema = z
   .object({
     id: z.string(),
     code: z.string(),
     title: z.string(),
-    /** Chỉ mô tả bài toán + ràng buộc; không chứa code (ví dụ hiển thị từ test mẫu). */
+    /** Only the problem description + constraints; no code (examples are shown from sample tests). */
     statementMd: z.string(),
     languages: z.array(languageSchema),
-    /** null = bài cũ kiểu stdin/stdout (không còn chấm được). Code khung = templateFor(signature, language). */
+    /** null = legacy stdin/stdout assignment (can no longer be graded). Template code = templateFor(signature, language). */
     signature: functionSignatureSchema.nullable(),
     referenceSolution: z.string().nullable(),
     timeLimitMs: z.number(),
@@ -143,7 +143,7 @@ export const assignmentDetailSchema = z
     testCases: z.array(testCaseSchema),
     hiddenTestCount: z.number(),
     rubric: z.array(rubricCriterionSchema),
-    /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+    /** Belongs to the experiment dataset (visible to teachers only; not officially graded). */
     isDataset: z.boolean(),
   })
   .meta({ id: "AssignmentDetail" });
@@ -157,7 +157,7 @@ export const testRunViewSchema = z
     verdict: verdictSchema,
     timeMs: z.number().nullable(),
     memoryKb: z.number().nullable(),
-    /** Chỉ có với test mẫu (SV) hoặc mọi test (GV). */
+    /** Only present for sample tests (student) or all tests (teacher). */
     input: z.string().optional(),
     expectedOutput: z.string().optional(),
     stdout: z.string().optional(),
@@ -190,7 +190,7 @@ export const submissionDetailSchema = z
     language: languageSchema,
     sourceCode: z.string(),
     status: submissionStatusSchema,
-    /** Verdict tổng: AC nếu mọi test AC; ngược lại verdict của test lỗi đầu tiên (CE ưu tiên). */
+    /** Overall verdict: AC if every test is AC; otherwise the verdict of the first failing test (CE takes priority). */
     verdict: verdictSchema.nullable(),
     passed: z.number(),
     total: z.number(),
@@ -198,7 +198,7 @@ export const submissionDetailSchema = z
     errorMessage: z.string().nullable(),
     tests: z.array(testRunViewSchema),
     metrics: codeMetricsSchema.nullable(),
-    /** Điểm + nhận xét AI (null nếu chưa chấm; SV không thấy khi đang chờ GV duyệt). */
+    /** AI score + feedback (null if not yet graded; hidden from students while awaiting teacher review). */
     grade: gradeViewSchema.nullable(),
     createdAt: z.string(),
     judgedAt: z.string().nullable(),
@@ -206,7 +206,7 @@ export const submissionDetailSchema = z
   .meta({ id: "SubmissionDetail" });
 export type SubmissionDetail = z.infer<typeof submissionDetailSchema>;
 
-/** GV: danh sách bài nộp của một bài tập (mới nhất trước). */
+/** Teacher: submission list of an assignment (newest first). */
 export const submissionListItemSchema = z
   .object({
     id: z.string(),
@@ -217,7 +217,7 @@ export const submissionListItemSchema = z
     passed: z.number(),
     total: z.number(),
     createdAt: z.string(),
-    /** true nếu là lần nộp mới nhất của SV đó (bài được chấm). */
+    /** true if this is that student's latest submission (the one that is graded). */
     isLatest: z.boolean(),
   })
   .meta({ id: "SubmissionListItem" });
@@ -231,7 +231,7 @@ export const runResultSchema = z
   .meta({ id: "RunResult" });
 export type RunResult = z.infer<typeof runResultSchema>;
 
-/** Tính verdict tổng từ danh sách verdict theo thứ tự test. */
+/** Compute the overall verdict from the verdict list in test order. */
 export function overallVerdict(verdicts: Verdict[]): Verdict | null {
   if (verdicts.length === 0) return null;
   if (verdicts.includes("CE")) return "CE";

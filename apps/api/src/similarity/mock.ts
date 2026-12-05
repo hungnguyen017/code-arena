@@ -1,14 +1,14 @@
 /**
- * Thuật toán so khớp mã nguồn cho Mock Nhóm 1.1 (thuần TS, không phụ thuộc, chạy được trong Workers).
+ * Source-code matching algorithm for the Group 1.1 Mock (pure TS, no dependencies, runs in Workers).
  *
- * Tham số:
- *  - K = 5: k-gram trên chuỗi token đã chuẩn hoá (định danh -> ID, số/chuỗi -> LIT).
- *  - Bỏ k-gram xuất hiện trong template_code.
- *  - Khi có >= 3 bài: bỏ k-gram xuất hiện ở > 50% số bài (và >= 3 bài) — đó là "boilerplate" chung của đề,
- *    không phải bằng chứng chép. (2 bài chép nhau trong 3 bài vẫn giữ nguyên vì df = 2.)
- *  - Độ giống A so với B = |gram(A) ∩ gram(B)| / |gram(A)| (containment), nhân hệ số tin cậy
- *    min(1, |gram(A)| / MIN_GRAMS) để các chương trình rất ngắn (a+b) không ra 100%.
- *  - risk: >= 80 high, >= 50 medium, còn lại low.
+ * Parameters:
+ *  - K = 5: k-grams over the normalized token stream (identifier -> ID, number/string -> LIT).
+ *  - Drop k-grams that appear in template_code.
+ *  - With >= 3 submissions: drop k-grams appearing in > 50% of submissions (and >= 3) — shared assignment "boilerplate",
+ *    not evidence of copying. (2 copying submissions out of 3 are kept since df = 2.)
+ *  - Similarity of A against B = |gram(A) ∩ gram(B)| / |gram(A)| (containment), multiplied by a confidence factor
+ *    min(1, |gram(A)| / MIN_GRAMS) so very short programs (a+b) do not score 100%.
+ *  - risk: >= 80 high, >= 50 medium, otherwise low.
  */
 import type { MatchedLines, RiskLevel, SimilarityResult, SimilarityScanRequest } from "@code-arena/shared";
 
@@ -39,7 +39,7 @@ export function tokenize(code: string, language: "cpp" | "python"): Token[] {
   const n = code.length;
   let i = 0;
   let line = 1;
-  let lineStart = true; // chưa có token nào trên dòng hiện tại
+  let lineStart = true; // no token yet on the current line
   const push = (t: string, l: number) => {
     out.push({ t, line: l });
     lineStart = false;
@@ -78,7 +78,7 @@ export function tokenize(code: string, language: "cpp" | "python"): Token[] {
       skipLine();
       continue;
     }
-    // #include / using namespace / import: không mang thông tin chép bài
+    // #include / using namespace / import: carry no copying signal
     if (language === "cpp" && c === "#" && lineStart) {
       skipLine();
       continue;
@@ -91,7 +91,7 @@ export function tokenize(code: string, language: "cpp" | "python"): Token[] {
       skipLine();
       continue;
     }
-    // chuỗi / ký tự (kể cả tiền tố f/r/b trong Python)
+    // strings / chars (including f/r/b prefixes in Python)
     let strStart = -1;
     if (c === '"' || c === "'") strStart = i;
     else if (language === "python" && /[rRbBfFuU]/.test(c) && (code[i + 1] === '"' || code[i + 1] === "'")) strStart = i + 1;
@@ -113,7 +113,7 @@ export function tokenize(code: string, language: "cpp" | "python"): Token[] {
         }
         if (code[i] === "\n") {
           line++;
-          if (!triple) break; // chuỗi không đóng: dừng ở hết dòng
+          if (!triple) break; // unterminated string: stop at end of line
         }
         i++;
       }
@@ -149,7 +149,7 @@ export function tokenize(code: string, language: "cpp" | "python"): Token[] {
   return out;
 }
 
-/** k-gram: khoá chuỗi + vị trí token đầu. */
+/** k-gram: string key + position of the first token. */
 function grams(tokens: Token[], k = K): { key: string; at: number }[] {
   const out: { key: string; at: number }[] = [];
   for (let i = 0; i + k <= tokens.length; i++) {
@@ -172,7 +172,7 @@ export function findMatchedLines(tokens: Token[], all: { key: string; at: number
   const ranges: MatchedLines[] = [];
   for (const l of sorted) {
     const last = ranges[ranges.length - 1];
-    if (last && l - last.to_line <= 2) last.to_line = l; // cho phép hở 1 dòng
+    if (last && l - last.to_line <= 2) last.to_line = l; // allow a 1-line gap
     else ranges.push({ from_line: l, to_line: l });
   }
   const len = (r: MatchedLines) => r.to_line - r.from_line + 1;
@@ -202,14 +202,14 @@ export function computeMockResults(
   const subs = request.submissions;
   const n = subs.length;
 
-  // 1. gram của từng bài, bỏ gram thuộc template
+  // 1. grams of each submission, minus template grams
   const prepared: Prepared[] = subs.map((s) => {
     const tokens = tokenize(s.source_code, lang);
     const all = grams(tokens).filter((g) => !templateKeys.has(g.key));
     return { tokens, all, set: new Set(all.map((g) => g.key)) };
   });
 
-  // 2. bỏ gram quá phổ biến (> 50% số bài, tối thiểu 3 bài)
+  // 2. drop overly common grams (> 50% of submissions, minimum 3 submissions)
   if (n >= 3) {
     const df = new Map<string, number>();
     for (const p of prepared) for (const k of p.set) df.set(k, (df.get(k) ?? 0) + 1);

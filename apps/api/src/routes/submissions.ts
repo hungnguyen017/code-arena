@@ -33,8 +33,8 @@ submissionRoutes.use("/assignments/:id/submissions", requireUser);
 submissionRoutes.use("/assignments/:id/run", requireUser);
 submissionRoutes.use("/submissions/*", requireUser);
 
-/** Nộp bài: lưu bài nộp rồi khởi động workflow chấm. */
-submissionRoutes.post("/assignments/:id/submissions", returns(z.object({ id: z.string() }), { status: 201, summary: "Nộp bài" }), jsonBody(submitInputSchema), async (c) => {
+/** Submit: saves the submission, then starts the grading workflow. */
+submissionRoutes.post("/assignments/:id/submissions", returns(z.object({ id: z.string() }), { status: 201, summary: "Submit" }), jsonBody(submitInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -45,12 +45,12 @@ submissionRoutes.post("/assignments/:id/submissions", returns(z.object({ id: z.s
     where: eq(assignments.id, id),
     columns: { id: true, languages: true, deadlineAt: true, isDataset: true },
   });
-  // Bài tập thuộc bộ dữ liệu thực nghiệm: SV không thấy/không nộp được.
+  // Assignment belongs to an experiment dataset: students cannot see or submit.
   if (!assignment || (assignment.isDataset && user.role !== "teacher")) return c.json({ error: "not_found" }, 404);
   if (!assignment.languages.includes(body.language)) {
     return c.json({ error: "language_not_allowed", allowed: assignment.languages }, 400);
   }
-  // GV luôn được nộp (để kiểm tra lời giải mẫu).
+  // Teachers can always submit (to check the model solution).
   if (user.role !== "teacher" && assignment.deadlineAt && assignment.deadlineAt.getTime() < Date.now()) {
     return c.json({ error: "deadline_passed" }, 403);
   }
@@ -78,8 +78,8 @@ submissionRoutes.post("/assignments/:id/submissions", returns(z.object({ id: z.s
   return c.json({ id: sub!.id }, 201);
 });
 
-/** Chạy thử với test mẫu — không lưu gì. stdout = giá trị hàm trả về (đã chuẩn hoá), stderr = print của SV / lỗi. */
-submissionRoutes.post("/assignments/:id/run", returns(runResultSchema, { summary: "Chạy thử với test mẫu" }), jsonBody(runInputSchema), async (c) => {
+/** Dry run with sample tests; saves nothing. stdout = function return value (normalized), stderr = student prints / errors. */
+submissionRoutes.post("/assignments/:id/run", returns(runResultSchema, { summary: "Dry run with sample tests" }), jsonBody(runInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -132,8 +132,8 @@ submissionRoutes.post("/assignments/:id/run", returns(runResultSchema, { summary
   }
 });
 
-/** Chi tiết bài nộp: chủ bài hoặc GV. SV chỉ thấy I/O của test mẫu. */
-submissionRoutes.get("/submissions/:id", returns(submissionDetailSchema, { summary: "Chi tiết bài nộp" }), async (c) => {
+/** Submission detail: owner or teacher. Students only see I/O of sample tests. */
+submissionRoutes.get("/submissions/:id", returns(submissionDetailSchema, { summary: "Submission detail" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -207,8 +207,8 @@ submissionRoutes.get("/submissions/:id", returns(submissionDetailSchema, { summa
   });
 });
 
-/** Danh sách bài nộp: GV thấy tất cả, SV chỉ thấy của mình. Mới nhất trước. */
-submissionRoutes.get("/assignments/:id/submissions", returns(z.array(submissionListItemSchema), { summary: "Danh sách bài nộp" }), async (c) => {
+/** Submission list: teachers see all, students only their own. Newest first. */
+submissionRoutes.get("/assignments/:id/submissions", returns(z.array(submissionListItemSchema), { summary: "List submissions" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -241,7 +241,7 @@ submissionRoutes.get("/assignments/:id/submissions", returns(z.array(submissionL
     .where(where)
     .orderBy(desc(submissions.createdAt), desc(submissions.id));
 
-  // Danh sách đã sắp mới nhất trước → lần đầu gặp một SV chính là bài mới nhất của SV đó.
+  // List is sorted newest first, so the first time a student appears is that student's latest submission.
   const seen = new Set<string>();
   const items: SubmissionListItem[] = rows.map((r) => {
     const isLatest = !seen.has(r.studentId);

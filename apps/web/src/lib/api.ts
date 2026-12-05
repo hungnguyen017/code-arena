@@ -38,7 +38,7 @@ export const saveSettings = (section: SettingsSection, body: Record<string, unkn
 export const testSettings = (kind: "llm" | "sandbox" | "similarity") =>
   request<SettingsTestResult>(`/settings/test/${kind}`, { method: "POST" });
 
-/** Lấy thông báo lỗi dễ đọc từ lỗi validation của API. */
+/** Extract a readable error message from an API validation error. */
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     const body = err.body as { issues?: { path: (string | number)[]; message: string }[]; error?: string } | null;

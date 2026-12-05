@@ -1,9 +1,9 @@
 name: Deploy
 
-# Deploy lên Cloudflare Workers khi merge vào main (hoặc bấm Run workflow).
-# Cấu hình nằm ở GitHub → Settings → Secrets and variables → Actions:
+# Deploy to Cloudflare Workers on merge to main (or via Run workflow).
+# Configuration lives in GitHub → Settings → Secrets and variables → Actions:
 #   Secrets:   CLOUDFLARE_API_TOKEN, DATABASE_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-#              SETTINGS_ENC_KEY, BOOTSTRAP_TEACHER_EMAIL, ONLINECOMPILER_API_KEY (tuỳ chọn)
+#              SETTINGS_ENC_KEY, BOOTSTRAP_TEACHER_EMAIL, ONLINECOMPILER_API_KEY (optional)
 #   Variables: CLOUDFLARE_ACCOUNT_ID, HYPERDRIVE_ID, APP_URL
 on:
   push:

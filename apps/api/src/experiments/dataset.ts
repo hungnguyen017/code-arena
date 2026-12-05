@@ -23,7 +23,7 @@ import { getSettings } from "../lib/settings";
 
 export type RubricRow = { id: string; key: string; name: string; description: string; maxPoints: number };
 
-/** Dữ liệu đầy đủ của một bài trong bộ dữ liệu (DatasetItem + phần cần cho chỉ số). */
+/** Full data of one dataset submission (DatasetItem + the parts needed for metrics). */
 export type DatasetItemFull = DatasetItem & { matchedLines: MatchedLines[] };
 
 export type LoadedDataset = {
@@ -33,9 +33,9 @@ export type LoadedDataset = {
 };
 
 /**
- * Bộ dữ liệu thực nghiệm: các bài nộp có dòng dataset_items (thuộc bài tập is_dataset hoặc chưa đánh dấu).
- * Trùng lặp lấy từ lần quét 'done' mới nhất của bài tập; gắn cờ theo luật của bài tập / Settings.
- * `submissionIds` (tuỳ chọn): chỉ nạp các bài này.
+ * Experiment dataset: submissions that have a dataset_items row (belonging to an is_dataset assignment or not yet marked).
+ * Duplicates come from the assignment's latest 'done' scan; flagged per the assignment's / Settings rules.
+ * `submissionIds` (optional): load only these submissions.
  */
 export async function loadDataset(db: Db, env: Env, opts: { submissionIds?: string[] } = {}): Promise<LoadedDataset> {
   if (opts.submissionIds && opts.submissionIds.length === 0) {
@@ -104,7 +104,7 @@ export async function loadDataset(db: Db, env: Env, opts: { submissionIds?: stri
     gtBySub.set(g.submissionId, m);
   }
 
-  // Scan 'done' mới nhất của từng (bài tập, ngôn ngữ) — mỗi ngôn ngữ quét riêng → kết quả cho các bài trong bộ dữ liệu.
+  // Latest 'done' scan per (assignment, language) — each language is scanned separately -> results for the dataset submissions.
   const scanIds: string[] = [];
   if (aIds.length) {
     const scans = await db
@@ -187,7 +187,7 @@ export async function loadDataset(db: Db, env: Env, opts: { submissionIds?: stri
   return { assignments: datasetAssignments, items, rubricByAssignment };
 }
 
-/** Bỏ trường nội bộ trước khi trả về API. */
+/** Strip internal fields before returning from the API. */
 export function publicItem(it: DatasetItemFull): DatasetItem {
   const { matchedLines: _m, ...rest } = it;
   return rest;

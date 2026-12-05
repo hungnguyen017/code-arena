@@ -39,18 +39,18 @@ function googleProfileFromIdToken(idToken: string): Profile {
 
 export const authRoutes = new Hono<AppEnv>();
 
-authRoutes.get("/me", returns(meSchema, { summary: "Người dùng hiện tại" }), (c) => {
+authRoutes.get("/me", returns(meSchema, { summary: "Current user" }), (c) => {
   const u = c.var.user;
   if (!u) return c.json({ error: "unauthenticated" }, 401);
   return c.json({ id: u.id, name: u.name, email: u.email, avatarUrl: u.avatarUrl, role: u.role });
 });
 
-authRoutes.post("/logout", returns(okSchema, { summary: "Đăng xuất" }), async (c) => {
+authRoutes.post("/logout", returns(okSchema, { summary: "Log out" }), async (c) => {
   await destroySession(c);
   return c.json({ ok: true });
 });
 
-authRoutes.get("/google", redirects({ summary: "Đăng nhập Google (chuyển tới Google)" }), (c) => {
+authRoutes.get("/google", redirects({ summary: "Google sign-in (redirects to Google)" }), (c) => {
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) return c.redirect("/login?error=oauth_not_configured");
   const state = generateState();
   const cookieOpts = {
@@ -102,7 +102,7 @@ authRoutes.get("/google/callback", redirects({ summary: "Google OAuth callback" 
 
     let id = linked[0]?.userId;
     if (!id) {
-      // Ghép theo email Google đã xác minh: cùng email → cùng tài khoản.
+      // Match by verified Google email: same email -> same account.
       const existing = await tx.select({ id: users.id }).from(users).where(eq(users.email, profile.email)).limit(1);
       id =
         existing[0]?.id ??
@@ -119,7 +119,7 @@ authRoutes.get("/google/callback", redirects({ summary: "Google OAuth callback" 
         )[0]!.id;
       await tx.insert(oauthAccounts).values({ provider: PROVIDER, providerUserId: profile.providerUserId, userId: id });
     }
-    // Email được thêm vào danh sách giảng viên sau khi đã đăng ký → nâng quyền ở lần đăng nhập kế tiếp.
+    // Email added to the instructor list after signup: promote the role at next login.
     if (isTeacher) await tx.update(users).set({ role: "teacher" }).where(eq(users.id, id));
     return id;
   });

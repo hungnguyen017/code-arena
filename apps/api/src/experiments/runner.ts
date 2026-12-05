@@ -9,19 +9,19 @@ import { comboExists, PROMPT_BY_PLAN } from "./data";
 
 export type ComboOutcome =
   | { kind: "cancelled" }
-  /** Đã có kết quả (chạy lại step) hoặc bài nộp không còn tồn tại. */
+  /** A result already exists (step re-run) or the submission no longer exists. */
   | { kind: "skipped"; reason: "exists" | "missing" }
   | { kind: "stored"; ok: boolean; llmCalls: number; error: string | null }
   | { kind: "rate_limit"; retryAfterMs: number | null; dailyLimit: boolean; message: string }
-  /** Lỗi xác thực / cấu hình: dừng cả thí nghiệm. */
+  /** Auth / config error: stop the whole experiment. */
   | { kind: "fatal"; message: string };
 
 const clip = (s: string, n = 1000) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 /**
- * Chấm một tổ hợp (phương án, lần lặp, bài) của thí nghiệm và lưu experiment_runs + grading_runs.
- * Không bao giờ ghi bảng grades. Idempotent: bỏ qua nếu tổ hợp đã có kết quả.
- * 429 / lỗi xác thực / cấu hình: KHÔNG lưu gì, trả về để workflow tạm dừng hoặc dừng.
+ * Grade one combination (plan, repeat, submission) of an experiment and store experiment_runs + grading_runs.
+ * Never writes the grades table. Idempotent: skipped if the combination already has a result.
+ * 429 / auth error / config error: store NOTHING and return so the workflow can pause or stop.
  */
 export async function runCombo(
   db: Db,
@@ -69,7 +69,7 @@ export async function runCombo(
   if (result.errorKind === "auth" || result.errorKind === "config")
     return { kind: "fatal", message: clip(result.error ?? result.errorKind) };
 
-  // Kiểm tra lại trước khi ghi (thí nghiệm có thể vừa bị huỷ/xoá trong lúc chờ LLM).
+  // Re-check before writing (the experiment may have just been cancelled/deleted while waiting for the LLM).
   const still = await db.query.experiments.findFirst({ where: eq(experiments.id, experimentId), columns: { status: true } });
   if (!still || still.status === "cancelled") return { kind: "cancelled" };
 
@@ -87,7 +87,7 @@ export async function runCombo(
       model: exp.model,
       attempts: result.attempts,
       selfCheckLog: log,
-      // Lưu nguyên output AI (kể cả plagiarism_flag AI tự đặt) để đo đúng hành vi của từng phương án.
+      // Store the AI output verbatim (including the plagiarism_flag the AI set itself) to measure each plan's real behavior.
       output: result.output,
       totalScore: result.output?.total_score ?? null,
       promptTokens: result.promptTokens,
@@ -105,8 +105,8 @@ export async function runCombo(
 }
 
 /**
- * Ghi một lần chấm thất bại khi chính step chấm bị lỗi hạ tầng (DB…) sau mọi lần thử lại,
- * để số lần chấm khớp kế hoạch. Bỏ qua nếu tổ hợp đã có kết quả hoặc bài nộp không còn.
+ * Record a failed grading when the grading step itself fails with an infrastructure error (DB…) after all retries,
+ * so the number of gradings matches the plan. Skipped if the combination already has a result or the submission is gone.
  */
 export async function storeFailedRun(
   db: Db,

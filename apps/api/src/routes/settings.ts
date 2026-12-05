@@ -30,12 +30,12 @@ export const settingsRoutes = new Hono<AppEnv>();
 
 settingsRoutes.use("*", requireTeacher);
 
-settingsRoutes.get("/", returns(publicSettingsSchema, { summary: "Xem cấu hình (secret đã che)" }), async (c) => c.json(await getPublicSettings(c.var.db, c.env)));
+settingsRoutes.get("/", returns(publicSettingsSchema, { summary: "View settings (secrets masked)" }), async (c) => c.json(await getPublicSettings(c.var.db, c.env)));
 
 settingsRoutes.put(
   "/:section",
   describeRoute({
-    summary: "Lưu một nhóm cấu hình",
+    summary: "Save one settings group",
     requestBody: {
       content: { "application/json": { schema: resolver(z.union(settingsSections.map((k) => settingsUpdateSchema(k)))) } },
     },
@@ -51,7 +51,7 @@ settingsRoutes.put(
   },
 );
 
-settingsRoutes.post("/test/llm", returns(settingsTestResultSchema, { summary: "Thử kết nối LLM" }), async (c) => {
+settingsRoutes.post("/test/llm", returns(settingsTestResultSchema, { summary: "Test LLM connection" }), async (c) => {
   const cfg = await getSettings(c.var.db, c.env, "llm");
   if (!cfg.apiKey) return c.json<SettingsTestResult>({ ok: false, message: "Chưa nhập API key." });
   try {
@@ -70,7 +70,7 @@ settingsRoutes.post("/test/llm", returns(settingsTestResultSchema, { summary: "T
   }
 });
 
-settingsRoutes.post("/test/sandbox", returns(settingsTestResultSchema, { summary: "Thử kết nối sandbox" }), async (c) => {
+settingsRoutes.post("/test/sandbox", returns(settingsTestResultSchema, { summary: "Test sandbox connection" }), async (c) => {
   const cfg = await getSettings(c.var.db, c.env, "sandbox");
   try {
     const runner = createSandboxRunner(cfg);
@@ -91,12 +91,12 @@ settingsRoutes.post("/test/sandbox", returns(settingsTestResultSchema, { summary
   }
 });
 
-settingsRoutes.post("/test/similarity", returns(settingsTestResultSchema, { summary: "Thử kết nối Nhóm 1.1" }), async (c) => {
+settingsRoutes.post("/test/similarity", returns(settingsTestResultSchema, { summary: "Test Group 1.1 connection" }), async (c) => {
   const cfg = await getSettings(c.var.db, c.env, "similarity");
   if (cfg.useMock) return c.json<SettingsTestResult>({ ok: true, message: "Đang dùng Mock 1.1 (không gọi ra ngoài)." });
   if (!cfg.baseUrl) return c.json<SettingsTestResult>({ ok: false, message: "Chưa nhập Base URL của Nhóm 1.1." });
   try {
-    // API 1.1 không có endpoint health: hỏi một scan không tồn tại, 404 = server sống và key được chấp nhận.
+    // API 1.1 has no health endpoint: ask for a nonexistent scan; 404 = server is up and the key was accepted.
     const res = await fetch(`${cfg.baseUrl.replace(/\/$/, "")}/api/v1/similarity/scans/__ping__`, {
       headers: { "X-API-Key": cfg.apiKey },
     });

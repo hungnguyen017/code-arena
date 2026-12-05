@@ -18,7 +18,7 @@ export const ACTIVE_STATUSES: ExperimentStatus[] = ["queued", "running", "paused
 
 export const PROMPT_BY_PLAN = { A: "v1", B: "v2", C: "v3" } as const;
 
-/** Số lần chấm đã lưu / thất bại (output null) theo thí nghiệm. */
+/** Number of stored / failed (output null) gradings per experiment. */
 export async function runCounts(db: Db, ids: string[]) {
   const out = new Map<string, { done: number; failed: number }>();
   if (!ids.length) return out;
@@ -61,7 +61,7 @@ export async function loadSummary(db: Db, id: string): Promise<ExperimentSummary
   return toSummary(e, (await runCounts(db, [id])).get(id));
 }
 
-/** Một lần chấm đã lưu, ghép thông tin bộ dữ liệu. */
+/** A stored grading joined with dataset information. */
 export type LoadedRun = {
   row: ExperimentRunRow;
   metric: MetricRun;
@@ -155,7 +155,7 @@ export async function loadRuns(db: Db, env: Env, e: ExperimentRow): Promise<Load
   return out;
 }
 
-/** Đã có lần chấm cho tổ hợp (thí nghiệm, phương án, lần lặp, bài)? */
+/** Is there already a grading for the combination (experiment, plan, repeat, submission)? */
 export async function comboExists(db: Db, experimentId: string, plan: GradingPlan, repeatIndex: number, submissionId: string) {
   const [row] = await db
     .select({ id: gradingRuns.id })

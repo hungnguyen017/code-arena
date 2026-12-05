@@ -1,6 +1,6 @@
 /**
- * Kiểm tra hàm thuần của thực nghiệm (src/experiments/metrics.ts + parseRateLimit).
- * Chạy:
+ * Checks the pure functions of the experiment code (src/experiments/metrics.ts + parseRateLimit).
+ * Run:
  *   npx esbuild apps/api/scripts/experiment-metrics-check.ts --bundle --platform=node --format=esm \
  *     --loader:.md=text --outfile=/tmp/emc.mjs && node /tmp/emc.mjs
  */

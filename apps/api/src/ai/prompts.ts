@@ -3,7 +3,7 @@ import v1 from "./prompts/v1.md";
 import v2 from "./prompts/v2.md";
 import v3 from "./prompts/v3.md";
 
-/** System prompt theo phiên bản (giữ cả 3 để so sánh trong thực nghiệm). */
+/** System prompt per version (all 3 kept for experiment comparison). */
 export const SYSTEM_PROMPTS: Record<PromptVersion, string> = { v1, v2, v3 };
 
 export function codeLines(src: string): string[] {
@@ -14,7 +14,7 @@ export function codeLines(src: string): string[] {
 
 export const codeLineCount = (src: string) => codeLines(src).length;
 
-/** Đánh số dòng: " 9| ...", "12| ..." để câu hỏi vấn đáp trỏ được tới dòng. */
+/** Line numbering: " 9| ...", "12| ..." so viva questions can point to lines. */
 export function numberLines(src: string): string {
   const lines = codeLines(src);
   const w = String(lines.length).length;
@@ -25,7 +25,7 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100);
 const LANG = { cpp: "C++", python: "Python" } as const;
 
 /**
- * Khối rubric có định dạng ổn định (llm-stub.mjs parse dòng này):
+ * Rubric block with a stable format (llm-stub.mjs parses this line):
  *   - [key] Tên — tối đa X điểm: mô tả
  */
 export function renderRubric(ctx: GradingContext): string {
@@ -34,7 +34,7 @@ export function renderRubric(ctx: GradingContext): string {
   return `# Rubric (tổng ${fmt(total)} điểm)\n${rows.join("\n")}`;
 }
 
-/** Khối kết quả test (plan B). Dòng "Số test đạt: p/t" được llm-stub.mjs parse. */
+/** Test results block (plan B). The line "Số test đạt: p/t" is parsed by llm-stub.mjs. */
 export function renderTests(ctx: GradingContext): string {
   const t = ctx.tests;
   const out = [`# Kết quả chạy test (sandbox)`, `Số test đạt: ${t.passed}/${t.total}`];
@@ -46,7 +46,7 @@ export function renderTests(ctx: GradingContext): string {
   return out.join("\n");
 }
 
-/** Khối thông số code (plan B). */
+/** Code metrics block (plan B). */
 export function renderMetrics(ctx: GradingContext): string {
   const m = ctx.metrics;
   if (!m) return "# Thông số code (phân tích tĩnh)\n(không có dữ liệu)";
@@ -76,7 +76,7 @@ function renderOutputFormat(ctx: GradingContext): string {
 const NO_PLAGIARISM_DATA = "(Phương án này không có dữ liệu kiểm tra đạo văn: đặt plagiarism_flag = false và viva_questions = [].)";
 
 /**
- * Bài kiểu "viết hàm": sinh viên chỉ viết hàm, không đọc stdin / in stdout — AI không được trừ điểm vì thiếu main/input.
+ * "Write a function" assignments: students only write a function, no stdin/stdout; the AI must not deduct points for missing main/input.
  */
 function renderSignature(ctx: GradingContext): string {
   const sig = ctx.assignment.signature;

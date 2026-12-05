@@ -17,15 +17,15 @@ import {
 
 export type JudgeParams = { submissionId: string };
 
-/** Giới hạn độ dài stdout/stderr lưu trong test_runs. */
+/** Max length of stdout/stderr stored in test_runs. */
 export const EXCERPT_LIMIT = 2000;
 
 export const excerpt = (s: string) => (s.length > EXCERPT_LIMIT ? `${s.slice(0, EXCERPT_LIMIT)}\n…[truncated]` : s);
 
 
 /**
- * Chấm một bài nộp (kiểu "viết hàm": driver gọi hàm sinh viên với từng test): chạy toàn bộ test trong sandbox, lưu test_runs + tóm tắt, rồi tính chỉ số code.
- * Mỗi step tự mở/đóng kết nối DB và idempotent (chạy lại không nhân đôi dữ liệu).
+ * Grade a submission ("write a function" style: the driver calls the student's function with each test): run all tests in the sandbox, store test_runs + summary, then compute code metrics.
+ * Each step opens/closes its own DB connection and is idempotent (re-running does not duplicate data).
  */
 export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams> {
   private async withDb<T>(fn: (db: Db) => Promise<T>): Promise<T> {
@@ -74,7 +74,7 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
       return { ok: false, reason: "run_tests_failed" };
     }
 
-    // Chỉ số code không ảnh hưởng kết quả chấm: lỗi thì ghi log và bỏ qua.
+    // Code metrics do not affect the grading result: on failure, log and skip.
     const metricsOk = await step.do("metrics", { retries: { limit: 1, delay: "2 seconds" } }, async () => {
       try {
         return await this.withDb((db) => this.saveMetrics(db, submissionId));
@@ -105,7 +105,7 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
     let result: RunTestsResult;
     try {
       const runner = createSandboxRunner(cfg);
-      // Code gửi sandbox = code sinh viên + driver gọi hàm; sourceCode lưu trong DB vẫn là bản gốc.
+      // Code sent to the sandbox = student code + function-calling driver; sourceCode stored in the DB remains the original.
       result = await runFunctionTests(runner, sub.language, signature, sub.sourceCode, tests, {
         timeLimitMs: assignment.timeLimitMs,
         memoryLimitMb: assignment.memoryLimitMb,

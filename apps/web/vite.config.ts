@@ -8,7 +8,7 @@ export default defineConfig({
   server: {
     port: 5180,
     strictPort: true,
-    // Cùng origin với API khi dev → cookie session và OAuth callback hoạt động như production.
+    // Same origin as the API in dev, so the session cookie and OAuth callback behave like production.
     proxy: { "/api": { target: "http://localhost:8787", changeOrigin: false } },
   },
 });

@@ -11,10 +11,10 @@ import { Textarea } from "@/components/ui/textarea";
 export type TestRow = {
   key: number;
   id?: string;
-  /** Giá trị từng tham số (chuỗi JSON), theo vị trí. */
+  /** Value of each parameter (JSON string), by position. */
   args: string[];
   expectedOutput: string;
-  /** Chế độ sửa cả mảng đối số dạng JSON. */
+  /** Mode for editing the whole argument array as JSON. */
   raw: boolean;
   rawInput: string;
   isSample: boolean;
@@ -38,19 +38,19 @@ const PLACEHOLDER: Record<ValueType, string> = {
   "int[][]": "[[1,2],[3,4]]",
 };
 
-/** Chuỗi input (mảng JSON đối số) của một test. */
+/** Input string (JSON array of arguments) of a test. */
 export function testInput(t: TestRow, n: number): string {
   if (t.raw) return t.rawInput;
   return `[${Array.from({ length: n }, (_, i) => t.args[i] ?? "").join(", ")}]`;
 }
 
-/** Tách input canonical đã lưu thành giá trị từng tham số; lỗi → chế độ raw. */
+/** Split the stored canonical input into per-parameter values; on error, fall back to raw mode. */
 export function splitInput(input: string): Pick<TestRow, "args" | "raw" | "rawInput"> {
   try {
     const v = JSON.parse(input);
     if (Array.isArray(v)) return { args: v.map((x) => JSON.stringify(x)), raw: false, rawInput: input };
   } catch {
-    /* rơi xuống raw */
+    /* fall through to raw */
   }
   return { args: [], raw: true, rawInput: input };
 }

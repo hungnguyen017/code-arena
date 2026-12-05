@@ -5,9 +5,9 @@ import { assignments, submissions } from "../db/schema";
 export type StartResult = { ok: true; instanceId: string } | { ok: false; reason: "already_grading" | "start_failed"; message?: string };
 
 /**
- * Chuyển bài tập sang 'grading' một cách nguyên tử (chỉ một request/cron thắng) rồi tạo workflow chấm.
- * `from`: các trạng thái được phép bắt đầu ('open' cho cron; 'open' | 'graded' khi GV bấm chấm).
- * Tạo workflow lỗi → trả trạng thái cũ.
+ * Atomically moves the assignment to 'grading' (only one request/cron wins), then creates the grading workflow.
+ * `from`: states allowed to start grading ('open' for cron; 'open' | 'graded' when the teacher triggers grading).
+ * If workflow creation fails, restores the previous state.
  */
 export async function startGrading(
   db: Db,
@@ -46,7 +46,7 @@ export async function startGrading(
   }
 }
 
-/** Cron: bài tập đã quá hạn, còn 'open' và có ít nhất một bài nộp đã chấm test → bắt đầu chấm. */
+/** Cron: assignment is past due, still 'open', and has at least one test-judged submission: start grading. */
 export async function startDueGradings(db: Db, env: Env): Promise<string[]> {
   const due = await db
     .select({ id: assignments.id })
@@ -54,7 +54,7 @@ export async function startDueGradings(db: Db, env: Env): Promise<string[]> {
     .where(
       and(
         eq(assignments.gradingStatus, "open"),
-        // Bộ dữ liệu thực nghiệm không chấm chính thức.
+        // Experiment datasets are not graded officially.
         eq(assignments.isDataset, false),
         isNotNull(assignments.deadlineAt),
         lt(assignments.deadlineAt, sql`now()`),

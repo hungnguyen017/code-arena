@@ -11,7 +11,7 @@ import {
 
 const COMPILERS: Record<Language, string> = { cpp: "g++-15", python: "python-3.14" };
 
-/** Gói free cho tối đa 32 test mỗi request. */
+/** The free plan allows at most 32 tests per request. */
 const MAX_TESTS_PER_REQUEST = 32;
 
 type OcVerdict =
@@ -64,7 +64,7 @@ function mapVerdict(v: OcVerdict): Verdict {
     case "runtime_error":
       return "RE";
     default:
-      // internal_error, skipped, checker_error, problem_error: lỗi phía dịch vụ, không phải lỗi bài nộp.
+      // internal_error, skipped, checker_error, problem_error: service-side errors, not the submission's fault.
       throw new SandboxError(`sandbox returned verdict "${v}"`, "unavailable");
   }
 }
@@ -95,7 +95,7 @@ export class OnlineCompilerRunner implements SandboxRunner {
     if (res.ok) return (await res.json()) as T;
 
     const text = await res.text();
-    // Sai key trả 404 kèm "Invalid or inactive API key" (không phải 401).
+    // A wrong key returns 404 with "Invalid or inactive API key" (not 401).
     if (res.status === 401 || res.status === 403 || /api key/i.test(text)) {
       throw new SandboxError("API key onlinecompiler.io không hợp lệ", "config");
     }
@@ -132,7 +132,7 @@ export class OnlineCompilerRunner implements SandboxRunner {
       res.tests.forEach((r, j) => {
         results.tests.push({
           testId: batch[j]!.id,
-          // Lỗi biên dịch: dịch vụ đánh dấu mọi test "skipped" → coi là CE.
+          // Compile error: the service marks every test "skipped" -> treat as CE.
           verdict: res.compile_error ? "CE" : mapVerdict(r.verdict),
           timeMs: toMs(r.time),
           memoryKb: toKb(r.memory),
@@ -140,7 +140,7 @@ export class OnlineCompilerRunner implements SandboxRunner {
           stderr: r.error ?? "",
         });
       });
-      // Lỗi biên dịch → các batch sau cũng CE, khỏi tốn lượt chạy.
+      // Compile error -> later batches are CE too; skip them to save quota.
       if (results.compileError) {
         for (const t of tests.slice(i + batch.length)) {
           results.tests.push({ testId: t.id, verdict: "CE", timeMs: null, memoryKb: null, stdout: "", stderr: "" });
@@ -169,21 +169,21 @@ export class OnlineCompilerRunner implements SandboxRunner {
   }
 }
 
-/** run-code-sync không có verdict: suy ra từ exit code (đã kiểm tra thực tế với API). */
+/** run-code-sync has no verdict: infer it from the exit code (verified against the real API). */
 function classifyRunOnce(r: OcRunCodeResponse): RunOnceResult["verdict"] {
   if (r.status === "success" && r.exit_code === 0) return "OK";
   if (r.exit_code === 124) return "TLE";
   if (r.exit_code === 137) return "MLE";
-  // Lỗi biên dịch: chương trình chưa chạy nên time = 0 và memory = 0.
+  // Compile error: the program never ran, so time = 0 and memory = 0.
   if (Number(r.time) === 0 && Number(r.memory) === 0) return "CE";
-  // Python không có bước biên dịch riêng: coi lỗi cú pháp là CE.
+  // Python has no separate compile step: treat a syntax error as CE.
   if (/\b(SyntaxError|IndentationError|TabError)\b/.test(r.error)) return "CE";
   return "RE";
 }
 
 /**
- * run-tests trả `runtime_error` cho lỗi cú pháp Python (Python không có bước biên dịch riêng).
- * Mọi test đều RE vì SyntaxError/IndentationError/TabError (không có Traceback) → coi là CE.
+ * run-tests returns `runtime_error` for Python syntax errors (Python has no separate compile step).
+ * If every test is RE because of SyntaxError/IndentationError/TabError (no Traceback) -> treat as CE.
  */
 function pythonSyntaxErrorAsCE(res: RunTestsResult): RunTestsResult {
   if (res.compileError || res.tests.length === 0) return res;

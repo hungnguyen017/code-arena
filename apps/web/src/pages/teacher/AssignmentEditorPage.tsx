@@ -29,7 +29,7 @@ const defaultRubric = () => [
   newCrit("style", "Phong cách code", "Đặt tên, bố cục, dễ đọc, chú thích hợp lý.", "2"),
 ];
 
-/** ISO -> giá trị cho input datetime-local (giờ địa phương). */
+/** ISO -> value for datetime-local input (local time). */
 function toLocalInput(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -37,7 +37,7 @@ function toLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** datetime-local -> ISO có offset múi giờ. */
+/** datetime-local -> ISO with timezone offset. */
 function toIsoOffset(local: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local);
   if (!m) return null;

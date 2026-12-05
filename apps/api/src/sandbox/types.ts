@@ -15,7 +15,7 @@ export type TestRunResult = {
 };
 
 export type RunTestsResult = {
-  /** Lỗi biên dịch (nếu có) — khi đó mọi test đều CE. */
+  /** Compile error (if any) — in that case every test is CE. */
   compileError: string | null;
   tests: TestRunResult[];
 };
@@ -28,15 +28,15 @@ export type RunOnceResult = {
   memoryKb: number | null;
 };
 
-/** Môi trường chạy code cô lập. Đổi provider (onlinecompiler.io ↔ Judge0) không ảnh hưởng phần còn lại. */
+/** Isolated code execution environment. Switching provider (onlinecompiler.io <-> Judge0) does not affect the rest of the system. */
 export interface SandboxRunner {
-  /** Chạy bài nộp với bộ test, trả verdict từng test. */
+  /** Run a submission against a test set and return a verdict per test. */
   runTests(language: Language, source: string, tests: SandboxTest[], limits: SandboxLimits): Promise<RunTestsResult>;
-  /** Chạy một lần với stdin (dùng cho "Chạy thử" và kiểm tra kết nối). */
+  /** Run once with stdin (used for "Run" and connectivity checks). */
   runOnce(language: Language, source: string, stdin: string, limits: SandboxLimits): Promise<RunOnceResult>;
 }
 
-/** Lỗi cấu hình / kết nối sandbox (sai key, hết quota, mạng) — không phải lỗi của bài nộp. */
+/** Sandbox configuration / connection error (bad key, quota exhausted, network) — not a fault of the submission. */
 export class SandboxError extends Error {
   constructor(
     message: string,

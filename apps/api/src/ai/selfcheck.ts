@@ -12,8 +12,8 @@ import { codeLineCount } from "./prompts";
 
 export type SelfCheckOptions = {
   /**
-   * Kiểm tra plagiarism_flag và viva_questions theo dữ liệu Nhóm 1.1. Mặc định true.
-   * Plan A/B không đưa dữ liệu Nhóm 1.1 cho AI nên harness tắt nhóm luật này.
+   * Check plagiarism_flag and viva_questions against Group 1.1 data. Defaults to true.
+   * Plans A/B do not give the AI Group 1.1 data, so the harness disables this rule group.
    */
   plagiarism?: boolean;
 };
@@ -24,23 +24,23 @@ const CODE_RUN_FEEDBACK = 3;
 const CODE_RUN_VIVA = 6;
 
 /**
- * Mã lỗi self-check (máy đọc được, dùng cho thống kê thực nghiệm):
- * rubric = tiêu chí/điểm sai rubric, sum = toán tổng điểm, leak = lộ code/lời giải,
- * feedback = nhận xét trống, plagiarism = plagiarism_flag sai, viva = câu hỏi vấn đáp sai,
- * schema = output không đúng JSON/schema, tools = chưa gọi đủ tool (plan C).
+ * Self-check error codes (machine-readable, used for experiment statistics):
+ * rubric = criteria/scores violate the rubric, sum = total-score arithmetic, leak = code/solution leak,
+ * feedback = empty feedback, plagiarism = wrong plagiarism_flag, viva = wrong viva questions,
+ * schema = output is not valid JSON/schema, tools = required tools not all called (plan C).
  */
 export type SelfCheckCode = "rubric" | "sum" | "leak" | "feedback" | "plagiarism" | "viva" | "schema" | "tools";
 export type SelfCheckIssue = { code: SelfCheckCode; message: string };
 
 /**
- * Self-check (đề bài mục 3.4). Trả về danh sách lỗi (rỗng = hợp lệ).
- * Thông điệp lỗi viết tiếng Việt vì được gửi lại cho AI khi yêu cầu chấm lại.
+ * Self-check (spec section 3.4). Returns the list of errors (empty = valid).
+ * Error messages are in Vietnamese because they are sent back to the AI when requesting a regrade.
  */
 export function checkGradingOutput(ctx: GradingContext, output: GradingOutput, opts: SelfCheckOptions = {}): string[] {
   return checkGradingOutputDetailed(ctx, output, opts).map((e) => e.message);
 }
 
-/** Như checkGradingOutput nhưng kèm mã lỗi cho từng vi phạm. */
+/** Like checkGradingOutput but with an error code for each violation. */
 export function checkGradingOutputDetailed(
   ctx: GradingContext,
   output: GradingOutput,
@@ -51,7 +51,7 @@ export function checkGradingOutputDetailed(
   const errors = { push: (message: string) => issues.push({ code, message }) };
   const rubric = new Map(ctx.rubric.map((c) => [c.key, c]));
 
-  // ---- 1. Tiêu chí khớp rubric
+  // ---- 1. Criteria match the rubric
   const seen = new Set<string>();
   for (const c of output.criteria) {
     if (seen.has(c.key)) errors.push(`Tiêu chí "${c.key}" bị lặp lại; mỗi tiêu chí chỉ xuất hiện một lần.`);
@@ -70,7 +70,7 @@ export function checkGradingOutputDetailed(
   }
   for (const k of rubric.keys()) if (!seen.has(k)) errors.push(`Thiếu tiêu chí "${k}" trong criteria.`);
 
-  // ---- 2. Toán học: tổng điểm
+  // ---- 2. Arithmetic: total score
   code = "sum";
   const sum = output.criteria.reduce((s, c) => s + (Number.isFinite(c.score) ? c.score : 0), 0);
   const maxTotal = ctx.rubric.reduce((s, c) => s + c.maxPoints, 0);
@@ -79,7 +79,7 @@ export function checkGradingOutputDetailed(
   if (output.total_score > maxTotal + EPS) errors.push(`total_score = ${fmt(output.total_score)} vượt tổng điểm tối đa ${fmt(maxTotal)}.`);
   if (output.total_score < 0) errors.push(`total_score = ${fmt(output.total_score)} âm.`);
 
-  // ---- 3. Chống lộ lời giải trong phần SV nhìn thấy (feedback + reasoning)
+  // ---- 3. Prevent solution leaks in student-visible parts (feedback + reasoning)
   code = "leak";
   const ref = buildReference(ctx.assignment.referenceSolution, ctx.assignment.language);
   const fb = output.feedback_for_student;
@@ -105,7 +105,7 @@ export function checkGradingOutputDetailed(
   code = "feedback";
   if (feedbackItems === 0) errors.push("feedback_for_student trống; cần ít nhất một nhận xét cho sinh viên.");
 
-  // expected_answer chỉ GV xem: được trích dòng code, nhưng không được chứa cả lời giải.
+  // expected_answer is teacher-only: code lines may be quoted, but it must not contain the whole solution.
   code = "leak";
   output.viva_questions.forEach((q, i) => {
     if (longestCodeRun(q.expected_answer) >= CODE_RUN_VIVA)
@@ -116,7 +116,7 @@ export function checkGradingOutputDetailed(
     }
   });
 
-  // ---- 4. Đạo văn & vấn đáp (dữ liệu Nhóm 1.1)
+  // ---- 4. Plagiarism & viva (Group 1.1 data)
   if (opts.plagiarism !== false) {
     code = "plagiarism";
     if (output.plagiarism_flag !== ctx.flagged)
