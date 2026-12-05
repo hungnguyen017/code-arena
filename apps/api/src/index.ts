@@ -11,11 +11,12 @@ import { gradingRoutes } from "./routes/grading";
 import { mock11Routes } from "./routes/mock11";
 import { settingsRoutes } from "./routes/settings";
 import { submissionRoutes } from "./routes/submissions";
+import { okSchema, returns } from "./lib/validate";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.get("/health", returns(okSchema, { summary: "Kiểm tra sống" }), (c) => c.json({ ok: true }));
 
 app.use("*", async (c, next) => {
   const { db, client } = createDb(c.env.HYPERDRIVE.connectionString);

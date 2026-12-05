@@ -1,6 +1,7 @@
 import { z } from "zod";
-import type { CodeMetrics, SubmissionStatus, Verdict } from "./assignments";
-import type { SettingsValues } from "./settings";
+import type { CodeMetrics } from "./assignments";
+import { studentRefSchema, submissionStatusSchema, verdictSchema, type Verdict } from "./common";
+import { riskLevelSchema, type SettingsValues } from "./settings";
 import type { FunctionSignature } from "./signature";
 
 /**
@@ -10,7 +11,7 @@ import type { FunctionSignature } from "./signature";
 
 // ---------- Nhóm 1.1 (đề bài mục 2) ----------
 
-export type RiskLevel = "low" | "medium" | "high";
+export type RiskLevel = z.infer<typeof riskLevelSchema>;
 
 export type SimilarityScanRequest = {
   assignment_id: string;
@@ -19,45 +20,36 @@ export type SimilarityScanRequest = {
   submissions: { submission_id: string; student_id: string; source_code: string }[];
 };
 
-export type SimilarityScanAccepted = { scan_id: string; status: "processing" };
+export const similarityScanAcceptedSchema = z
+  .object({ scan_id: z.string(), status: z.literal("processing") })
+  .meta({ id: "SimilarityScanAccepted" });
+export type SimilarityScanAccepted = z.infer<typeof similarityScanAcceptedSchema>;
 
-export type MatchedLines = { from_line: number; to_line: number };
+export const matchedLinesSchema = z.object({ from_line: z.int(), to_line: z.int() });
+export type MatchedLines = z.infer<typeof matchedLinesSchema>;
 
-export type SimilarityResult = {
-  submission_id: string;
-  student_id: string;
-  max_similarity: number;
-  matched_with_submission_id: string | null;
-  matched_lines: MatchedLines[];
-  ai_explanation: string;
-  risk_level: RiskLevel;
-  report_url: string;
-};
+export const similarityResultSchema = z
+  .object({
+    submission_id: z.string(),
+    student_id: z.string(),
+    max_similarity: z.number(),
+    matched_with_submission_id: z.string().nullable(),
+    matched_lines: z.array(matchedLinesSchema),
+    ai_explanation: z.string(),
+    risk_level: riskLevelSchema,
+    report_url: z.string(),
+  })
+  .meta({ id: "SimilarityResult" });
+export type SimilarityResult = z.infer<typeof similarityResultSchema>;
 
-export type SimilarityScanResponse = {
-  scan_id: string;
-  status: "processing" | "done" | "failed";
-  results?: SimilarityResult[];
-};
-
-export const similarityScanResponseSchema = z.object({
-  scan_id: z.string(),
-  status: z.enum(["processing", "done", "failed"]),
-  results: z
-    .array(
-      z.object({
-        submission_id: z.string(),
-        student_id: z.string(),
-        max_similarity: z.number(),
-        matched_with_submission_id: z.string().nullable(),
-        matched_lines: z.array(z.object({ from_line: z.int(), to_line: z.int() })),
-        ai_explanation: z.string(),
-        risk_level: z.enum(["low", "medium", "high"]),
-        report_url: z.string(),
-      }),
-    )
-    .optional(),
-});
+export const similarityScanResponseSchema = z
+  .object({
+    scan_id: z.string(),
+    status: z.enum(["processing", "done", "failed"]),
+    results: z.array(similarityResultSchema).optional(),
+  })
+  .meta({ id: "SimilarityScanResponse" });
+export type SimilarityScanResponse = z.infer<typeof similarityScanResponseSchema>;
 
 /** Luật gắn cờ nghi chép (Settings → plagiarism). */
 export function isPlagiarismFlagged(
@@ -97,7 +89,8 @@ export const gradingOutputSchema = z.object({
 export type GradingOutput = z.infer<typeof gradingOutputSchema>;
 export type VivaQuestion = z.infer<typeof vivaQuestionSchema>;
 
-export type GradingPlan = "A" | "B" | "C";
+export const gradingPlanSchema = z.enum(["A", "B", "C"]);
+export type GradingPlan = z.infer<typeof gradingPlanSchema>;
 export type PromptVersion = "v1" | "v2" | "v3";
 
 /** Phương án thực nghiệm (đề bài mục 4). Chấm chính thức dùng plan theo prompt mặc định. */
@@ -105,57 +98,79 @@ export const PLAN_BY_PROMPT: Record<PromptVersion, GradingPlan> = { v1: "A", v2:
 
 // ---------- API chấm bài ----------
 
-export type ReviewStatus = "auto" | "pending_review" | "approved" | "overridden";
+export const reviewStatusSchema = z.enum(["auto", "pending_review", "approved", "overridden"]);
+export type ReviewStatus = z.infer<typeof reviewStatusSchema>;
 
-export type AssignmentGradingState = {
-  gradingStatus: "open" | "grading" | "graded";
-  /** Bước hiện tại của lần chấm gần nhất (để hiển thị tiến độ). */
-  scan: { status: string; requestedAt: string; completedAt: string | null } | null;
-  graded: number;
-  total: number;
-};
-
-/** Một dòng bảng điểm (GV): bài nộp mới nhất của mỗi SV. */
-export type GradebookRow = {
-  student: { id: string; name: string; email: string };
-  submission: {
-    id: string;
-    status: SubmissionStatus;
-    verdict: Verdict | null;
-    passed: number;
-    total: number;
-    createdAt: string;
-  };
-  similarity: {
-    maxSimilarity: number;
-    riskLevel: RiskLevel;
-    reportUrl: string | null;
-    matchedLines: MatchedLines[];
-    aiExplanation: string | null;
-  } | null;
-  flagged: boolean;
-  grade: GradeView | null;
-};
+export const assignmentGradingStateSchema = z
+  .object({
+    gradingStatus: z.enum(["open", "grading", "graded"]),
+    /** Bước hiện tại của lần chấm gần nhất (để hiển thị tiến độ). */
+    scan: z.object({ status: z.string(), requestedAt: z.string(), completedAt: z.string().nullable() }).nullable(),
+    graded: z.number(),
+    total: z.number(),
+  })
+  .meta({ id: "AssignmentGradingState" });
+export type AssignmentGradingState = z.infer<typeof assignmentGradingStateSchema>;
 
 /** Điểm + nhận xét của một bài nộp. SV chỉ nhận khi reviewStatus khác pending_review, và không có vivaQuestions. */
-export type GradeView = {
-  gradingRunId: string;
-  /** Điểm AI. */
-  aiTotalScore: number;
-  /** Điểm cuối cùng (GV sửa nếu có). */
-  finalScore: number;
-  maxScore: number;
-  reviewStatus: ReviewStatus;
-  teacherNote: string | null;
-  criteria: { key: string; name: string; score: number; maxScore: number; reasoning: string }[];
-  feedback: GradingOutput["feedback_for_student"];
-  plagiarismFlag: boolean;
-  /** Chỉ GV. */
-  vivaQuestions?: VivaQuestion[];
-  /** Chỉ GV: thông tin lần chấm. */
-  run?: { plan: GradingPlan; promptVersion: string; model: string; attempts: number; latencyMs: number | null };
-  gradedAt: string;
-};
+export const gradeViewSchema = z
+  .object({
+    gradingRunId: z.string(),
+    /** Điểm AI. */
+    aiTotalScore: z.number(),
+    /** Điểm cuối cùng (GV sửa nếu có). */
+    finalScore: z.number(),
+    maxScore: z.number(),
+    reviewStatus: reviewStatusSchema,
+    teacherNote: z.string().nullable(),
+    criteria: z.array(
+      z.object({ key: z.string(), name: z.string(), score: z.number(), maxScore: z.number(), reasoning: z.string() }),
+    ),
+    feedback: gradingOutputSchema.shape.feedback_for_student,
+    plagiarismFlag: z.boolean(),
+    /** Chỉ GV. */
+    vivaQuestions: z.array(vivaQuestionSchema).optional(),
+    /** Chỉ GV: thông tin lần chấm. */
+    run: z
+      .object({
+        plan: gradingPlanSchema,
+        promptVersion: z.string(),
+        model: z.string(),
+        attempts: z.number(),
+        latencyMs: z.number().nullable(),
+      })
+      .optional(),
+    gradedAt: z.string(),
+  })
+  .meta({ id: "GradeView" });
+export type GradeView = z.infer<typeof gradeViewSchema>;
+
+/** Một dòng bảng điểm (GV): bài nộp mới nhất của mỗi SV. */
+export const gradebookRowSchema = z
+  .object({
+    student: studentRefSchema,
+    submission: z.object({
+      id: z.string(),
+      status: submissionStatusSchema,
+      verdict: verdictSchema.nullable(),
+      passed: z.number(),
+      total: z.number(),
+      createdAt: z.string(),
+    }),
+    similarity: z
+      .object({
+        maxSimilarity: z.number(),
+        riskLevel: riskLevelSchema,
+        reportUrl: z.string().nullable(),
+        matchedLines: z.array(matchedLinesSchema),
+        aiExplanation: z.string().nullable(),
+      })
+      .nullable(),
+    flagged: z.boolean(),
+    grade: gradeViewSchema.nullable(),
+  })
+  .meta({ id: "GradebookRow" });
+export type GradebookRow = z.infer<typeof gradebookRowSchema>;
 
 export const gradeUpdateInputSchema = z.object({
   action: z.enum(["approve", "override"]),

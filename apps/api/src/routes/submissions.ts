@@ -1,5 +1,8 @@
 import {
   runInputSchema,
+  runResultSchema,
+  submissionDetailSchema,
+  submissionListItemSchema,
   submitInputSchema,
   type CodeMetrics,
   type RunResult,
@@ -16,7 +19,8 @@ import { loadRubric } from "../grading/queries";
 import { getSettings } from "../lib/settings";
 import { createSandboxRunner, LEGACY_ASSIGNMENT_MESSAGE, parseSignature, runFunctionTests, SandboxError } from "../sandbox";
 import type { AppEnv } from "../types";
-import { jsonBody } from "../lib/validate";
+import { z } from "zod";
+import { jsonBody, returns } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (s: string) => UUID_RE.test(s);
@@ -30,7 +34,7 @@ submissionRoutes.use("/assignments/:id/run", requireUser);
 submissionRoutes.use("/submissions/*", requireUser);
 
 /** Nộp bài: lưu bài nộp rồi khởi động workflow chấm. */
-submissionRoutes.post("/assignments/:id/submissions", jsonBody(submitInputSchema), async (c) => {
+submissionRoutes.post("/assignments/:id/submissions", returns(z.object({ id: z.string() }), { status: 201, summary: "Nộp bài" }), jsonBody(submitInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -75,7 +79,7 @@ submissionRoutes.post("/assignments/:id/submissions", jsonBody(submitInputSchema
 });
 
 /** Chạy thử với test mẫu — không lưu gì. stdout = giá trị hàm trả về (đã chuẩn hoá), stderr = print của SV / lỗi. */
-submissionRoutes.post("/assignments/:id/run", jsonBody(runInputSchema), async (c) => {
+submissionRoutes.post("/assignments/:id/run", returns(runResultSchema, { summary: "Chạy thử với test mẫu" }), jsonBody(runInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -129,7 +133,7 @@ submissionRoutes.post("/assignments/:id/run", jsonBody(runInputSchema), async (c
 });
 
 /** Chi tiết bài nộp: chủ bài hoặc GV. SV chỉ thấy I/O của test mẫu. */
-submissionRoutes.get("/submissions/:id", async (c) => {
+submissionRoutes.get("/submissions/:id", returns(submissionDetailSchema, { summary: "Chi tiết bài nộp" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -204,7 +208,7 @@ submissionRoutes.get("/submissions/:id", async (c) => {
 });
 
 /** Danh sách bài nộp: GV thấy tất cả, SV chỉ thấy của mình. Mới nhất trước. */
-submissionRoutes.get("/assignments/:id/submissions", async (c) => {
+submissionRoutes.get("/assignments/:id/submissions", returns(z.array(submissionListItemSchema), { summary: "Danh sách bài nộp" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;

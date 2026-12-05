@@ -1,8 +1,10 @@
 import { Hono } from "hono";
+import { similarityScanAcceptedSchema, similarityScanResponseSchema } from "@code-arena/shared";
 import { z } from "zod";
 import { createMockScan, getMockScan, getMockScanRow } from "../similarity/mock-store";
 import type { AppEnv } from "../types";
 import { validator } from "hono-openapi";
+import { returns, returnsRaw } from "../lib/validate";
 
 /** HTTP giả lập API Nhóm 1.1 — mount tại /api/mock/1.1 (công khai, không cần đăng nhập). */
 export const mock11Routes = new Hono<AppEnv>();
@@ -18,6 +20,7 @@ const requestSchema = z.object({
 
 mock11Routes.post(
   "/api/v1/similarity/scans",
+  returns(similarityScanAcceptedSchema, { status: 202, summary: "Mock 1.1: tạo lượt quét" }),
   async (c, next) => (c.req.header("X-API-Key")?.trim() ? next() : c.json({ error: "missing_api_key" }, 401)),
   validator("json", requestSchema, (result, c) => {
     if (!result.success) {
@@ -30,7 +33,7 @@ mock11Routes.post(
   },
 );
 
-mock11Routes.get("/api/v1/similarity/scans/:scanId", async (c) => {
+mock11Routes.get("/api/v1/similarity/scans/:scanId", returns(similarityScanResponseSchema, { summary: "Mock 1.1: kết quả quét" }), async (c) => {
   const r = await getMockScan(c.get("db"), c.req.param("scanId"));
   return r ? c.json(r) : c.json({ error: "not_found" }, 404);
 });
@@ -48,7 +51,7 @@ function codeBlock(code: string, ranges: { from_line: number; to_line: number }[
     .join("");
 }
 
-mock11Routes.get("/reports/:scanId/:submissionId", async (c) => {
+mock11Routes.get("/reports/:scanId/:submissionId", returnsRaw("text/html", { summary: "Mock 1.1: báo cáo HTML" }), async (c) => {
   const row = await getMockScanRow(c.get("db"), c.req.param("scanId"));
   const sid = c.req.param("submissionId");
   const result = row?.ready ? row.results.find((r) => r.submission_id === sid) : undefined;

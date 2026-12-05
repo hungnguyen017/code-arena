@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { oauthAccounts, users } from "../db/schema";
 import { getSettings } from "../lib/settings";
+import { meSchema } from "@code-arena/shared";
+import { okSchema, redirects, returns } from "../lib/validate";
 import type { AppEnv } from "../types";
 import { createSession, destroySession } from "./session";
 
@@ -37,18 +39,18 @@ function googleProfileFromIdToken(idToken: string): Profile {
 
 export const authRoutes = new Hono<AppEnv>();
 
-authRoutes.get("/me", (c) => {
+authRoutes.get("/me", returns(meSchema, { summary: "Người dùng hiện tại" }), (c) => {
   const u = c.var.user;
   if (!u) return c.json({ error: "unauthenticated" }, 401);
   return c.json({ id: u.id, name: u.name, email: u.email, avatarUrl: u.avatarUrl, role: u.role });
 });
 
-authRoutes.post("/logout", async (c) => {
+authRoutes.post("/logout", returns(okSchema, { summary: "Đăng xuất" }), async (c) => {
   await destroySession(c);
   return c.json({ ok: true });
 });
 
-authRoutes.get("/google", (c) => {
+authRoutes.get("/google", redirects({ summary: "Đăng nhập Google (chuyển tới Google)" }), (c) => {
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) return c.redirect("/login?error=oauth_not_configured");
   const state = generateState();
   const cookieOpts = {
@@ -66,7 +68,7 @@ authRoutes.get("/google", (c) => {
   return c.redirect(url.toString());
 });
 
-authRoutes.get("/google/callback", async (c) => {
+authRoutes.get("/google/callback", redirects({ summary: "Google OAuth callback" }), async (c) => {
   const code = c.req.query("code");
   const state = c.req.query("state");
   const storedState = getCookie(c, STATE_COOKIE);

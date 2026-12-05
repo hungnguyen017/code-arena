@@ -1,5 +1,7 @@
 import {
+  assignmentDetailSchema,
   assignmentInputSchema,
+  assignmentSummarySchema,
   normalizeTestCase,
   type FunctionSignature,
   type AssignmentDetail,
@@ -15,7 +17,8 @@ import type { Db } from "../db/client";
 import { assignments, rubricCriteria, submissions, testCases } from "../db/schema";
 import { parseSignature } from "../sandbox/function";
 import type { AppEnv } from "../types";
-import { jsonBody } from "../lib/validate";
+import { z } from "zod";
+import { jsonBody, okSchema, returns } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -73,7 +76,7 @@ async function loadDetail(db: Db, id: string, teacher: boolean): Promise<Assignm
   };
 }
 
-assignmentRoutes.get("/", async (c) => {
+assignmentRoutes.get("/", returns(z.array(assignmentSummarySchema), { summary: "Danh sách bài tập" }), async (c) => {
   const db = c.var.db;
   const user = c.var.user!;
   const teacher = user.role === "teacher";
@@ -130,7 +133,7 @@ assignmentRoutes.get("/", async (c) => {
   );
 });
 
-assignmentRoutes.post("/", requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
+assignmentRoutes.post("/", returns(assignmentDetailSchema, { status: 201, summary: "Tạo bài tập (GV)" }), requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
   const body = c.req.valid("json");
   const norm = normalizeInput(body);
   if (!norm.ok) return c.json({ error: "invalid_tests", messages: norm.messages }, 400);
@@ -208,7 +211,7 @@ const rubricRow = (assignmentId: string, r: AssignmentInput["rubric"][number], o
   maxPoints: r.maxPoints,
 });
 
-assignmentRoutes.get("/:id", async (c) => {
+assignmentRoutes.get("/:id", returns(assignmentDetailSchema, { summary: "Chi tiết bài tập" }), async (c) => {
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
   const detail = await loadDetail(c.var.db, id, c.var.user!.role === "teacher");
@@ -216,7 +219,7 @@ assignmentRoutes.get("/:id", async (c) => {
   return c.json(detail);
 });
 
-assignmentRoutes.put("/:id", requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
+assignmentRoutes.put("/:id", returns(assignmentDetailSchema, { summary: "Sửa bài tập (GV)" }), requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -271,7 +274,7 @@ assignmentRoutes.put("/:id", requireTeacher, jsonBody(assignmentInputSchema), as
   return c.json(await loadDetail(db, id, true));
 });
 
-assignmentRoutes.delete("/:id", requireTeacher, async (c) => {
+assignmentRoutes.delete("/:id", returns(okSchema, { summary: "Xoá bài tập (GV)" }), requireTeacher, async (c) => {
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
   await c.var.db.delete(assignments).where(eq(assignments.id, id));

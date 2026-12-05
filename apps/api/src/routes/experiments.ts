@@ -1,6 +1,10 @@
 import {
   datasetItemPatchSchema,
+  datasetItemSchema,
+  datasetSchema,
+  experimentDetailSchema,
   experimentInputSchema,
+  experimentSummarySchema,
   groundTruthInputSchema,
   type ExperimentDetail,
   type ExperimentSummary,
@@ -15,7 +19,8 @@ import { loadDataset, publicDataset, publicItem } from "../experiments/dataset";
 import { computeMetrics, countLeaks, toCsv } from "../experiments/metrics";
 import { getSettings } from "../lib/settings";
 import type { AppEnv } from "../types";
-import { jsonBody } from "../lib/validate";
+import { z } from "zod";
+import { instanceIdSchema, jsonBody, okSchema, returns, returnsRaw } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (s: string) => UUID_RE.test(s);
@@ -28,11 +33,11 @@ experimentRoutes.use("*", requireTeacher);
 
 // ---------------------------------------------------------------- Bộ dữ liệu
 
-experimentRoutes.get("/dataset", async (c) => {
+experimentRoutes.get("/dataset", returns(datasetSchema, { summary: "Bộ dữ liệu thực nghiệm" }), async (c) => {
   return c.json(publicDataset(await loadDataset(c.var.db, c.env)));
 });
 
-experimentRoutes.put("/dataset/items/:submissionId/ground-truth", jsonBody(groundTruthInputSchema), async (c) => {
+experimentRoutes.put("/dataset/items/:submissionId/ground-truth", returns(datasetItemSchema, { summary: "Lưu điểm chuẩn của một bài" }), jsonBody(groundTruthInputSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -65,7 +70,7 @@ experimentRoutes.put("/dataset/items/:submissionId/ground-truth", jsonBody(groun
   return c.json(publicItem(updated));
 });
 
-experimentRoutes.patch("/dataset/items/:submissionId", jsonBody(datasetItemPatchSchema), async (c) => {
+experimentRoutes.patch("/dataset/items/:submissionId", returns(datasetItemSchema, { summary: "Sửa nhãn / tập ổn định của một bài" }), jsonBody(datasetItemPatchSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -87,7 +92,7 @@ experimentRoutes.patch("/dataset/items/:submissionId", jsonBody(datasetItemPatch
 });
 
 /** Quét trùng lặp Nhóm 1.1 cho một bài tập trong bộ dữ liệu (không chấm AI, không ghi grades). */
-experimentRoutes.post("/dataset/:assignmentId/scan", async (c) => {
+experimentRoutes.post("/dataset/:assignmentId/scan", returns(instanceIdSchema, { status: 202, summary: "Quét trùng lặp cho bài tập trong bộ dữ liệu" }), async (c) => {
   const assignmentId = c.req.param("assignmentId");
   if (!isUuid(assignmentId)) return c.json({ error: "not_found" }, 404);
   const a = await c.var.db.query.assignments.findFirst({
@@ -107,7 +112,7 @@ experimentRoutes.post("/dataset/:assignmentId/scan", async (c) => {
 
 // ---------------------------------------------------------------- Thí nghiệm
 
-experimentRoutes.get("/", async (c) => {
+experimentRoutes.get("/", returns(z.array(experimentSummarySchema), { summary: "Danh sách thực nghiệm" }), async (c) => {
   const db = c.var.db;
   const rows = await db.select().from(experiments).orderBy(desc(experiments.createdAt));
   const counts = await runCounts(
@@ -117,7 +122,7 @@ experimentRoutes.get("/", async (c) => {
   return c.json<ExperimentSummary[]>(rows.map((e) => toSummary(e, counts.get(e.id))));
 });
 
-experimentRoutes.post("/", jsonBody(experimentInputSchema), async (c) => {
+experimentRoutes.post("/", returns(experimentSummarySchema, { status: 201, summary: "Tạo và chạy thực nghiệm" }), jsonBody(experimentInputSchema), async (c) => {
   const body = c.req.valid("json");
   const input = body;
   const db = c.var.db;
@@ -179,7 +184,7 @@ experimentRoutes.post("/", jsonBody(experimentInputSchema), async (c) => {
   return c.json(toSummary(e!, undefined), 201);
 });
 
-experimentRoutes.get("/:id", async (c) => {
+experimentRoutes.get("/:id", returns(experimentDetailSchema, { summary: "Chi tiết thực nghiệm + chỉ số" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -200,7 +205,7 @@ experimentRoutes.get("/:id", async (c) => {
   });
 });
 
-experimentRoutes.post("/:id/cancel", async (c) => {
+experimentRoutes.post("/:id/cancel", returns(experimentSummarySchema, { summary: "Huỷ thực nghiệm đang chạy" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -222,7 +227,7 @@ experimentRoutes.post("/:id/cancel", async (c) => {
   return c.json(await loadSummary(db, id));
 });
 
-experimentRoutes.delete("/:id", async (c) => {
+experimentRoutes.delete("/:id", returns(okSchema, { summary: "Xoá thực nghiệm" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -239,7 +244,7 @@ experimentRoutes.delete("/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-experimentRoutes.get("/:id/export.csv", async (c) => {
+experimentRoutes.get("/:id/export.csv", returnsRaw("text/csv", { summary: "Xuất kết quả CSV" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
