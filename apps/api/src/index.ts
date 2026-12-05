@@ -27,7 +27,6 @@ app.use("*", async (c, next) => {
 });
 app.use("*", loadUser);
 
-// Tài liệu API (Swagger UI) — công khai.
 app.get("/docs", (c) => c.html(DOCS_HTML));
 app.get("/openapi.json", (c) => c.json(buildOpenApi(new URL(c.req.url).origin)));
 
