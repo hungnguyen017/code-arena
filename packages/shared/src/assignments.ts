@@ -1,20 +1,15 @@
 import { z } from "zod";
-import type { GradeView } from "./grading";
-import { functionSignatureSchema, normalizeTestCase, type FunctionSignature } from "./signature";
+import { languageSchema, studentRefSchema, submissionStatusSchema, verdictSchema, type Verdict } from "./common";
+import { gradeViewSchema } from "./grading";
+import { functionSignatureSchema, normalizeTestCase } from "./signature";
+
+export { languageSchema, submissionStatusSchema, verdictSchema };
+export type { Language, SubmissionStatus, Verdict } from "./common";
 
 /**
  * Hợp đồng API cho bài tập, bài nộp, kết quả chạy test và chỉ số code.
  * Backend validate body bằng các schema *Input; frontend dùng các type *Response.
  */
-
-export const languageSchema = z.enum(["cpp", "python"]);
-export type Language = z.infer<typeof languageSchema>;
-
-export const verdictSchema = z.enum(["AC", "WA", "TLE", "MLE", "RE", "CE"]);
-export type Verdict = z.infer<typeof verdictSchema>;
-
-export const submissionStatusSchema = z.enum(["queued", "running", "judged", "error"]);
-export type SubmissionStatus = z.infer<typeof submissionStatusSchema>;
 
 // ---------- Input (body gửi lên) ----------
 
@@ -81,130 +76,160 @@ export const runInputSchema = z.object({ language: languageSchema, sourceCode: z
 export type RunInput = z.infer<typeof runInputSchema>;
 
 // ---------- Response ----------
+// Schema response chỉ dùng cho tài liệu OpenAPI (không validate lúc chạy); type = z.infer.
 
-export type TestCase = {
-  id: string;
-  ord: number;
-  input: string;
-  expectedOutput: string;
-  isSample: boolean;
-  note: string | null;
-};
+export const testCaseSchema = z
+  .object({
+    id: z.string(),
+    ord: z.number(),
+    input: z.string(),
+    expectedOutput: z.string(),
+    isSample: z.boolean(),
+    note: z.string().nullable(),
+  })
+  .meta({ id: "TestCase" });
+export type TestCase = z.infer<typeof testCaseSchema>;
 
-export type RubricCriterion = {
-  id: string;
-  ord: number;
-  key: string;
-  name: string;
-  description: string;
-  maxPoints: number;
-};
+export const rubricCriterionSchema = z
+  .object({
+    id: z.string(),
+    ord: z.number(),
+    key: z.string(),
+    name: z.string(),
+    description: z.string(),
+    maxPoints: z.number(),
+  })
+  .meta({ id: "RubricCriterion" });
+export type RubricCriterion = z.infer<typeof rubricCriterionSchema>;
 
-export type GradingStatus = "open" | "grading" | "graded";
+export const gradingStatusSchema = z.enum(["open", "grading", "graded"]);
+export type GradingStatus = z.infer<typeof gradingStatusSchema>;
 
-export type AssignmentSummary = {
-  id: string;
-  code: string;
-  title: string;
-  languages: Language[];
-  deadlineAt: string | null;
-  gradingStatus: GradingStatus;
-  testCaseCount: number;
-  /** GV: số sinh viên đã nộp. SV: số lần mình đã nộp. */
-  submissionCount: number;
-  /** Chỉ SV: trạng thái bài nộp mới nhất của mình. */
-  myLatest: { id: string; status: SubmissionStatus; verdict: Verdict | null } | null;
-  /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
-  isDataset: boolean;
-};
+export const assignmentSummarySchema = z
+  .object({
+    id: z.string(),
+    code: z.string(),
+    title: z.string(),
+    languages: z.array(languageSchema),
+    deadlineAt: z.string().nullable(),
+    gradingStatus: gradingStatusSchema,
+    testCaseCount: z.number(),
+    /** GV: số sinh viên đã nộp. SV: số lần mình đã nộp. */
+    submissionCount: z.number(),
+    /** Chỉ SV: trạng thái bài nộp mới nhất của mình. */
+    myLatest: z.object({ id: z.string(), status: submissionStatusSchema, verdict: verdictSchema.nullable() }).nullable(),
+    /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+    isDataset: z.boolean(),
+  })
+  .meta({ id: "AssignmentSummary" });
+export type AssignmentSummary = z.infer<typeof assignmentSummarySchema>;
 
 /** GV thấy đủ; SV: referenceSolution = null, testCases chỉ gồm test mẫu. */
-export type AssignmentDetail = {
-  id: string;
-  code: string;
-  title: string;
-  /** Chỉ mô tả bài toán + ràng buộc; không chứa code (ví dụ hiển thị từ test mẫu). */
-  statementMd: string;
-  languages: Language[];
-  /** null = bài cũ kiểu stdin/stdout (không còn chấm được). Code khung = templateFor(signature, language). */
-  signature: FunctionSignature | null;
-  referenceSolution: string | null;
-  timeLimitMs: number;
-  memoryLimitMb: number;
-  deadlineAt: string | null;
-  gradingStatus: GradingStatus;
-  testCases: TestCase[];
-  hiddenTestCount: number;
-  rubric: RubricCriterion[];
-  /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
-  isDataset: boolean;
-};
+export const assignmentDetailSchema = z
+  .object({
+    id: z.string(),
+    code: z.string(),
+    title: z.string(),
+    /** Chỉ mô tả bài toán + ràng buộc; không chứa code (ví dụ hiển thị từ test mẫu). */
+    statementMd: z.string(),
+    languages: z.array(languageSchema),
+    /** null = bài cũ kiểu stdin/stdout (không còn chấm được). Code khung = templateFor(signature, language). */
+    signature: functionSignatureSchema.nullable(),
+    referenceSolution: z.string().nullable(),
+    timeLimitMs: z.number(),
+    memoryLimitMb: z.number(),
+    deadlineAt: z.string().nullable(),
+    gradingStatus: gradingStatusSchema,
+    testCases: z.array(testCaseSchema),
+    hiddenTestCount: z.number(),
+    rubric: z.array(rubricCriterionSchema),
+    /** Thuộc bộ dữ liệu thực nghiệm (chỉ GV thấy; không chấm chính thức). */
+    isDataset: z.boolean(),
+  })
+  .meta({ id: "AssignmentDetail" });
+export type AssignmentDetail = z.infer<typeof assignmentDetailSchema>;
 
-export type TestRunView = {
-  testCaseId: string;
-  ord: number;
-  isSample: boolean;
-  verdict: Verdict;
-  timeMs: number | null;
-  memoryKb: number | null;
-  /** Chỉ có với test mẫu (SV) hoặc mọi test (GV). */
-  input?: string;
-  expectedOutput?: string;
-  stdout?: string;
-  stderr?: string;
-};
+export const testRunViewSchema = z
+  .object({
+    testCaseId: z.string(),
+    ord: z.number(),
+    isSample: z.boolean(),
+    verdict: verdictSchema,
+    timeMs: z.number().nullable(),
+    memoryKb: z.number().nullable(),
+    /** Chỉ có với test mẫu (SV) hoặc mọi test (GV). */
+    input: z.string().optional(),
+    expectedOutput: z.string().optional(),
+    stdout: z.string().optional(),
+    stderr: z.string().optional(),
+  })
+  .meta({ id: "TestRunView" });
+export type TestRunView = z.infer<typeof testRunViewSchema>;
 
-export type StyleIssue = { line: number; rule: string; message: string };
+export const styleIssueSchema = z.object({ line: z.number(), rule: z.string(), message: z.string() });
+export type StyleIssue = z.infer<typeof styleIssueSchema>;
 
-export type CodeMetrics = {
-  loc: number;
-  sloc: number;
-  commentLines: number;
-  maxNestingDepth: number;
-  functionCount: number;
-  longestFunctionLines: number;
-  styleIssues: StyleIssue[];
-};
+export const codeMetricsSchema = z
+  .object({
+    loc: z.number(),
+    sloc: z.number(),
+    commentLines: z.number(),
+    maxNestingDepth: z.number(),
+    functionCount: z.number(),
+    longestFunctionLines: z.number(),
+    styleIssues: z.array(styleIssueSchema),
+  })
+  .meta({ id: "CodeMetrics" });
+export type CodeMetrics = z.infer<typeof codeMetricsSchema>;
 
-export type SubmissionDetail = {
-  id: string;
-  assignmentId: string;
-  student: { id: string; name: string; email: string };
-  language: Language;
-  sourceCode: string;
-  status: SubmissionStatus;
-  /** Verdict tổng: AC nếu mọi test AC; ngược lại verdict của test lỗi đầu tiên (CE ưu tiên). */
-  verdict: Verdict | null;
-  passed: number;
-  total: number;
-  compileError: string | null;
-  errorMessage: string | null;
-  tests: TestRunView[];
-  metrics: CodeMetrics | null;
-  /** Điểm + nhận xét AI (null nếu chưa chấm; SV không thấy khi đang chờ GV duyệt). */
-  grade: GradeView | null;
-  createdAt: string;
-  judgedAt: string | null;
-};
+export const submissionDetailSchema = z
+  .object({
+    id: z.string(),
+    assignmentId: z.string(),
+    student: studentRefSchema,
+    language: languageSchema,
+    sourceCode: z.string(),
+    status: submissionStatusSchema,
+    /** Verdict tổng: AC nếu mọi test AC; ngược lại verdict của test lỗi đầu tiên (CE ưu tiên). */
+    verdict: verdictSchema.nullable(),
+    passed: z.number(),
+    total: z.number(),
+    compileError: z.string().nullable(),
+    errorMessage: z.string().nullable(),
+    tests: z.array(testRunViewSchema),
+    metrics: codeMetricsSchema.nullable(),
+    /** Điểm + nhận xét AI (null nếu chưa chấm; SV không thấy khi đang chờ GV duyệt). */
+    grade: gradeViewSchema.nullable(),
+    createdAt: z.string(),
+    judgedAt: z.string().nullable(),
+  })
+  .meta({ id: "SubmissionDetail" });
+export type SubmissionDetail = z.infer<typeof submissionDetailSchema>;
 
 /** GV: danh sách bài nộp của một bài tập (mới nhất trước). */
-export type SubmissionListItem = {
-  id: string;
-  student: { id: string; name: string; email: string };
-  language: Language;
-  status: SubmissionStatus;
-  verdict: Verdict | null;
-  passed: number;
-  total: number;
-  createdAt: string;
-  /** true nếu là lần nộp mới nhất của SV đó (bài được chấm). */
-  isLatest: boolean;
-};
+export const submissionListItemSchema = z
+  .object({
+    id: z.string(),
+    student: studentRefSchema,
+    language: languageSchema,
+    status: submissionStatusSchema,
+    verdict: verdictSchema.nullable(),
+    passed: z.number(),
+    total: z.number(),
+    createdAt: z.string(),
+    /** true nếu là lần nộp mới nhất của SV đó (bài được chấm). */
+    isLatest: z.boolean(),
+  })
+  .meta({ id: "SubmissionListItem" });
+export type SubmissionListItem = z.infer<typeof submissionListItemSchema>;
 
-export type RunResult = {
-  compileError: string | null;
-  tests: TestRunView[];
-};
+export const runResultSchema = z
+  .object({
+    compileError: z.string().nullable(),
+    tests: z.array(testRunViewSchema),
+  })
+  .meta({ id: "RunResult" });
+export type RunResult = z.infer<typeof runResultSchema>;
 
 /** Tính verdict tổng từ danh sách verdict theo thứ tự test. */
 export function overallVerdict(verdicts: Verdict[]): Verdict | null {

@@ -1,5 +1,8 @@
 import {
+  assignmentGradingStateSchema,
+  gradebookRowSchema,
   gradeUpdateInputSchema,
+  gradeViewSchema,
   isPlagiarismFlagged,
   type AssignmentGradingState,
   type GradebookRow,
@@ -22,6 +25,8 @@ import {
 import { startGrading } from "../grading/start";
 import { getSettings } from "../lib/settings";
 import type { AppEnv } from "../types";
+import { z } from "zod";
+import { instanceIdSchema, jsonBody, returns } from "../lib/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (s: string) => UUID_RE.test(s);
@@ -34,7 +39,7 @@ gradingRoutes.use("/assignments/:id/gradebook", requireTeacher);
 gradingRoutes.use("/grades/*", requireTeacher);
 
 /** GV kích hoạt chấm (Nhóm 1.1 + AI). 409 nếu đang chấm. */
-gradingRoutes.post("/assignments/:id/grade", async (c) => {
+gradingRoutes.post("/assignments/:id/grade", returns(instanceIdSchema, { status: 202, summary: "Bắt đầu chấm bài tập" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -49,7 +54,7 @@ gradingRoutes.post("/assignments/:id/grade", async (c) => {
 });
 
 /** Tiến độ chấm. */
-gradingRoutes.get("/assignments/:id/grading", async (c) => {
+gradingRoutes.get("/assignments/:id/grading", returns(assignmentGradingStateSchema, { summary: "Tiến độ chấm" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -71,7 +76,7 @@ gradingRoutes.get("/assignments/:id/grading", async (c) => {
 });
 
 /** Bảng điểm: bài nộp mới nhất của mỗi SV, trùng lặp (lần quét gần nhất), điểm. Sắp theo tên SV. */
-gradingRoutes.get("/assignments/:id/gradebook", async (c) => {
+gradingRoutes.get("/assignments/:id/gradebook", returns(z.array(gradebookRowSchema), { summary: "Bảng điểm" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -120,12 +125,11 @@ gradingRoutes.get("/assignments/:id/gradebook", async (c) => {
 });
 
 /** GV duyệt hoặc sửa điểm. */
-gradingRoutes.patch("/grades/:submissionId", async (c) => {
+gradingRoutes.patch("/grades/:submissionId", returns(gradeViewSchema, { summary: "Duyệt hoặc sửa điểm" }), jsonBody(gradeUpdateInputSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
-  const parsed = gradeUpdateInputSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
-  const input = parsed.data;
+  const body = c.req.valid("json");
+  const input = body;
   if (input.action === "override" && input.teacherScore === undefined) {
     return c.json(
       { error: "validation_error", issues: [{ path: ["teacherScore"], message: "teacherScore là bắt buộc khi override" }] },

@@ -1,9 +1,19 @@
-import { settingsSections, settingsUpdateSchema, type SettingsSection, type SettingsTestResult } from "@code-arena/shared";
+import {
+  publicSettingsSchema,
+  settingsSections,
+  settingsTestResultSchema,
+  settingsUpdateSchema,
+  type SettingsSection,
+  type SettingsTestResult,
+} from "@code-arena/shared";
 import { Hono } from "hono";
 import { requireTeacher } from "../auth/session";
 import { getPublicSettings, getSettings, saveSettings } from "../lib/settings";
 import { createSandboxRunner, SandboxError } from "../sandbox";
+import { returns } from "../lib/validate";
 import type { AppEnv } from "../types";
+import { describeRoute, resolver } from "hono-openapi";
+import { z } from "zod";
 
 const isSection = (s: string): s is SettingsSection => (settingsSections as string[]).includes(s);
 
@@ -20,18 +30,28 @@ export const settingsRoutes = new Hono<AppEnv>();
 
 settingsRoutes.use("*", requireTeacher);
 
-settingsRoutes.get("/", async (c) => c.json(await getPublicSettings(c.var.db, c.env)));
+settingsRoutes.get("/", returns(publicSettingsSchema, { summary: "Xem cấu hình (secret đã che)" }), async (c) => c.json(await getPublicSettings(c.var.db, c.env)));
 
-settingsRoutes.put("/:section", async (c) => {
+settingsRoutes.put(
+  "/:section",
+  describeRoute({
+    summary: "Lưu một nhóm cấu hình",
+    requestBody: {
+      content: { "application/json": { schema: resolver(z.union(settingsSections.map((k) => settingsUpdateSchema(k)))) } },
+    },
+    responses: { 200: { description: "OK", content: { "application/json": { schema: resolver(publicSettingsSchema) } } } },
+  }),
+  async (c) => {
   const section = c.req.param("section");
   if (!isSection(section)) return c.notFound();
   const parsed = settingsUpdateSchema(section).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
   await saveSettings(c.var.db, c.env, section, parsed.data, c.var.user!.id);
   return c.json(await getPublicSettings(c.var.db, c.env));
-});
+  },
+);
 
-settingsRoutes.post("/test/llm", async (c) => {
+settingsRoutes.post("/test/llm", returns(settingsTestResultSchema, { summary: "Thử kết nối LLM" }), async (c) => {
   const cfg = await getSettings(c.var.db, c.env, "llm");
   if (!cfg.apiKey) return c.json<SettingsTestResult>({ ok: false, message: "Chưa nhập API key." });
   try {
@@ -50,7 +70,7 @@ settingsRoutes.post("/test/llm", async (c) => {
   }
 });
 
-settingsRoutes.post("/test/sandbox", async (c) => {
+settingsRoutes.post("/test/sandbox", returns(settingsTestResultSchema, { summary: "Thử kết nối sandbox" }), async (c) => {
   const cfg = await getSettings(c.var.db, c.env, "sandbox");
   try {
     const runner = createSandboxRunner(cfg);
@@ -71,7 +91,7 @@ settingsRoutes.post("/test/sandbox", async (c) => {
   }
 });
 
-settingsRoutes.post("/test/similarity", async (c) => {
+settingsRoutes.post("/test/similarity", returns(settingsTestResultSchema, { summary: "Thử kết nối Nhóm 1.1" }), async (c) => {
   const cfg = await getSettings(c.var.db, c.env, "similarity");
   if (cfg.useMock) return c.json<SettingsTestResult>({ ok: true, message: "Đang dùng Mock 1.1 (không gọi ra ngoài)." });
   if (!cfg.baseUrl) return c.json<SettingsTestResult>({ ok: false, message: "Chưa nhập Base URL của Nhóm 1.1." });

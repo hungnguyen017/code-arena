@@ -99,11 +99,26 @@ export const maskedSecretSchema = z.object({
 export type MaskedSecret = z.infer<typeof maskedSecretSchema>;
 
 /** Dạng client nhận: giống SettingsValues nhưng trường bí mật thay bằng MaskedSecret. */
-export type PublicSettings = {
+export const publicSettingsSchema = z
+  .object({
+    llm: llmSettingsSchema.extend({ apiKey: maskedSecretSchema }),
+    plagiarism: plagiarismSettingsSchema,
+    similarity: similaritySettingsSchema.extend({ apiKey: maskedSecretSchema }),
+    sandbox: sandboxSettingsSchema.extend({ apiKey: maskedSecretSchema }),
+    accounts: accountSettingsSchema,
+  })
+  .meta({ id: "PublicSettings" });
+export type PublicSettings = z.infer<typeof publicSettingsSchema>;
+
+/** Kiểm tra lúc biên dịch: publicSettingsSchema khớp đúng secretFields. */
+type MappedPublicSettings = {
   [K in SettingsSection]: Omit<SettingsValues[K], (typeof secretFields)[K][number]> & {
     [F in (typeof secretFields)[K][number]]: MaskedSecret;
   };
 };
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Assert<T extends true> = T;
+type _PublicSettingsMatchesSecretFields = Assert<Same<PublicSettings, MappedPublicSettings>>;
 
 /**
  * Body khi lưu một nhóm: các trường thường là giá trị mới; trường bí mật:
@@ -120,9 +135,12 @@ export function settingsUpdateSchema<K extends SettingsSection>(section: K) {
   return z.object(shape);
 }
 
-export type SettingsTestResult = {
-  ok: boolean;
-  message: string;
-  /** Test LLM: danh sách model lấy từ GET /models. */
-  models?: string[];
-};
+export const settingsTestResultSchema = z
+  .object({
+    ok: z.boolean(),
+    message: z.string(),
+    /** Test LLM: danh sách model lấy từ GET /models. */
+    models: z.array(z.string()).optional(),
+  })
+  .meta({ id: "SettingsTestResult" });
+export type SettingsTestResult = z.infer<typeof settingsTestResultSchema>;
