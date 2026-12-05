@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { AssignmentDetail, SubmissionListItem } from "@code-arena/shared";
+import type { AssignmentDetail, AssignmentGradingState, GradebookRow, SubmissionListItem } from "@code-arena/shared";
+import { Gradebook } from "@/components/grading/Gradebook";
+import { GradeButton, GradingProgress } from "@/components/grading/GradingControl";
 import { GradingBadge } from "@/components/teacher/GradingBadge";
 import { Markdown } from "@/components/Markdown";
 import { SubmissionStatusBadge } from "@/components/VerdictBadge";
@@ -18,9 +20,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
-import { LANGUAGE_LABEL, deleteAssignment, formatDateTime, getAssignment, listSubmissions } from "../../lib/teacherApi";
+import { LANGUAGE_LABEL, deleteAssignment, formatDateTime, getAssignment, getGradebook, getGradingState, listSubmissions, startGrading } from "../../lib/teacherApi";
 
 export function TeacherAssignmentPage() {
   const { id = "" } = useParams();
@@ -30,6 +33,50 @@ export function TeacherAssignmentPage() {
   const [onlyLatest, setOnlyLatest] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "grades" ? "grades" : "subs";
+  const [gstate, setGstate] = useState<AssignmentGradingState | null>(null);
+  const [rows, setRows] = useState<GradebookRow[] | null>(null);
+  const [rowsError, setRowsError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  const loadRows = useCallback(() => {
+    getGradebook(id).then((r) => { setRows(r); setRowsError(null); }, (e) => setRowsError(errorMessage(e)));
+  }, [id]);
+
+  useEffect(() => {
+    getGradingState(id).then(setGstate, () => {});
+    loadRows();
+  }, [id, loadRows]);
+
+  const grading = gstate?.gradingStatus === "grading";
+  useEffect(() => {
+    if (!grading) return;
+    const t = setInterval(() => {
+      getGradingState(id).then((st) => {
+        setGstate(st);
+        if (st.gradingStatus !== "grading") {
+          loadRows();
+          getAssignment(id).then(setA, () => {});
+          toast.success("Đã chấm xong");
+        }
+      }, () => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [grading, id, loadRows]);
+
+  async function onGrade() {
+    setStarting(true);
+    try {
+      await startGrading(id);
+      setGstate(await getGradingState(id));
+      setA((cur) => (cur ? { ...cur, gradingStatus: "grading" } : cur));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setStarting(false);
+    }
+  }
 
   useEffect(() => {
     getAssignment(id).then(setA, (e) => setError(errorMessage(e)));
@@ -87,6 +134,7 @@ export function TeacherAssignmentPage() {
               <div><GradingBadge status={a.gradingStatus} /></div>
             </div>
             <div className="flex gap-2">
+              <GradeButton state={gstate} starting={starting} onStart={onGrade} />
               <Button asChild variant="outline">
                 <Link to={`/assignments/${a.id}/edit`}><Pencil />Sửa</Link>
               </Button>
@@ -128,6 +176,7 @@ export function TeacherAssignmentPage() {
               </ul>
             </dd>
           </dl>
+          {grading && gstate && <GradingProgress state={gstate} />}
           <Separator />
           <h4 className="font-semibold">Đề bài</h4>
           <div className="max-h-120 overflow-auto rounded-md border bg-muted/40 p-3">
@@ -136,7 +185,13 @@ export function TeacherAssignmentPage() {
         </CardContent>
       </Card>
 
-      <div className="mt-4 flex items-center justify-between gap-3">
+      <Tabs value={tab} onValueChange={(v) => setParams(v === "grades" ? { tab: "grades" } : {}, { replace: true })}>
+        <TabsList>
+          <TabsTrigger value="subs">Bài nộp</TabsTrigger>
+          <TabsTrigger value="grades">Bảng điểm</TabsTrigger>
+        </TabsList>
+        <TabsContent value="subs" className="flex flex-col gap-4">
+      <div className="mt-2 flex items-center justify-between gap-3">
         <h3 className="text-lg font-semibold">Bài nộp</h3>
         <div className="flex items-center gap-2">
           <Checkbox id="only-latest" checked={onlyLatest} onCheckedChange={(v) => setOnlyLatest(v === true)} />
@@ -185,6 +240,11 @@ export function TeacherAssignmentPage() {
           </Table>
         </Card>
       )}
+        </TabsContent>
+        <TabsContent value="grades">
+          <Gradebook rows={rows} error={rowsError} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -1,4 +1,7 @@
-import type { AssignmentDetail, AssignmentInput, AssignmentSummary, SubmissionListItem } from "@code-arena/shared";
+import type {
+  AssignmentDetail, AssignmentGradingState, AssignmentInput, AssignmentSummary, GradeUpdateInput, GradeView,
+  GradebookRow, SubmissionListItem,
+} from "@code-arena/shared";
 import { request } from "./api";
 
 export const listAssignments = () => request<AssignmentSummary[]>("/assignments");
@@ -21,3 +24,10 @@ export const GRADING_VARIANT = {
   grading: "secondary",
   graded: "default",
 } as const;
+
+export const startGrading = (id: string) =>
+  request<{ instanceId: string }>(`/assignments/${id}/grade`, { method: "POST" });
+export const getGradingState = (id: string) => request<AssignmentGradingState>(`/assignments/${id}/grading`);
+export const getGradebook = (id: string) => request<GradebookRow[]>(`/assignments/${id}/gradebook`);
+export const updateGrade = (submissionId: string, body: GradeUpdateInput) =>
+  request<GradeView>(`/grades/${submissionId}`, { method: "PATCH", body: JSON.stringify(body) });
