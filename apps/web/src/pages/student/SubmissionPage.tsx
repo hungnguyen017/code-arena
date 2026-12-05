@@ -173,7 +173,15 @@ export function SubmissionPage() {
 
       <Card>
         <CardHeader><CardTitle>Mã nguồn</CardTitle></CardHeader>
-        <CardContent><CodeEditor value={s.sourceCode} language={s.language} readOnly height={420} /></CardContent>
+        <CardContent className="grid gap-2">
+          <CodeEditor value={s.sourceCode} language={s.language} readOnly height={420} highlightLines={s.editableRanges} />
+          {s.editableRanges && (
+            <p className="text-xs text-muted-foreground">
+              <span className="mr-1 inline-block h-3 w-5 rounded-sm border border-blue-500/40 bg-blue-500/10 align-middle" />
+              Phần tô xanh là code của học sinh; phần còn lại là khung code của giáo viên.
+            </p>
+          )}
+        </CardContent>
       </Card>
 
       {s.grade ? (

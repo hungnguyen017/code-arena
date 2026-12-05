@@ -3,6 +3,7 @@ import type { CodeMetrics, RubricLevel } from "./assignments";
 import { studentRefSchema, submissionStatusSchema, verdictSchema, type Verdict } from "./common";
 import { riskLevelSchema, type SettingsValues } from "./settings";
 import type { FunctionSignature } from "./signature";
+import type { LineRange } from "./starter";
 
 /**
  * Contract for AI grading and the Group 1.1 integration.
@@ -190,9 +191,16 @@ export type GradingContext = {
     referenceSolution: string | null;
     /** Function signature students must write ("write a function" assignments); null/absent = legacy stdin/stdout assignment. */
     signature?: FunctionSignature | null;
+    /** Teacher starter template (with @student-begin/@student-end markers) for the submission language, if any. */
+    starterCode?: string | null;
   };
   rubric: { key: string; name: string; description: string; maxPoints: number; levels?: RubricLevel[] }[];
-  submission: { id: string; sourceCode: string };
+  submission: {
+    id: string;
+    sourceCode: string;
+    /** Lines written by the student; the rest of sourceCode is teacher starter code. null/absent = all student code. */
+    editableRanges?: LineRange[] | null;
+  };
   tests: {
     passed: number;
     total: number;
