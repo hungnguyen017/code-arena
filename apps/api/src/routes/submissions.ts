@@ -11,6 +11,8 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireUser } from "../auth/session";
 import { assignments, codeMetrics, submissions, testCases, testRuns, users } from "../db/schema";
+import { gradeViewForViewer } from "../grading/gradeView";
+import { loadRubric } from "../grading/queries";
 import { getSettings } from "../lib/settings";
 import { createSandboxRunner, SandboxError } from "../sandbox";
 import type { AppEnv } from "../types";
@@ -172,6 +174,7 @@ submissionRoutes.get("/submissions/:id", async (c) => {
     : null;
 
   return c.json<SubmissionDetail>({
+    grade: await gradeViewForViewer(db, id, await loadRubric(db, sub.assignmentId), isTeacher),
     id: sub.id,
     assignmentId: sub.assignmentId,
     student,

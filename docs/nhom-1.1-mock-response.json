@@ -1,0 +1,98 @@
+{
+  "_note": "Ví dụ thống nhất giữa Nhóm 1.2 và Nhóm 1.1. Header: X-API-Key. Sinh bởi mock (apps/api/scripts/similarity-check.ts).",
+  "create_scan": {
+    "method": "POST",
+    "path": "/api/v1/similarity/scans",
+    "request": {
+      "assignment_id": "BT-PY-01",
+      "language": "python",
+      "template_code": "def main():\n    pass\n\n\nmain()\n",
+      "submissions": [
+        {
+          "submission_id": "sub-001",
+          "student_id": "SV001",
+          "source_code": "# Tinh tong cac so chan lon hon nguong\ndef tong_chan(arr, nguong):\n    total = 0\n    for x in arr:\n        if x % 2 == 0 and x > nguong:\n            total += x\n        else:\n            total -= 0\n    return total\n\n\ndef main():\n    n = int(input())\n    arr = list(map(int, input().split()))\n    nguong = int(input())\n    kq = tong_chan(arr, nguong)\n    if kq > 100:\n        print(\"lon\", kq)\n    else:\n        print(\"nho\", kq)\n\n\nmain()\n"
+        },
+        {
+          "submission_id": "sub-002",
+          "student_id": "SV002",
+          "source_code": "def sum_even(values, limit):\n    s = 0\n\n    for v in values:\n        if v % 2 == 0 and v > limit:\n            s += v   # cong don\n        else:\n            s -= 0\n    return s\ndef solve():\n    count = int(input())\n    data = list(map(int, input().split()))\n    limit = int(input())\n    res = sum_even(data, limit)\n    if res > 100:\n        print(\"lon\", res)\n    else:\n        print(\"nho\", res)\nsolve()\n"
+        },
+        {
+          "submission_id": "sub-003",
+          "student_id": "SV003",
+          "source_code": "import sys\ndata = sys.stdin.read().split()\nn = int(data[0])\nnums = [int(t) for t in data[1:1 + n]]\nt = int(data[1 + n])\nanswer = sum(v for v in nums if not v & 1 and v > t)\nprint(\"lon\" if answer > 100 else \"nho\", answer)\n"
+        }
+      ]
+    }
+  },
+  "create_scan_response": {
+    "http_status": 202,
+    "body": {
+      "scan_id": "scan_8f3a1c2d",
+      "status": "processing"
+    }
+  },
+  "get_scan_processing": {
+    "method": "GET",
+    "path": "/api/v1/similarity/scans/scan_8f3a1c2d",
+    "body": {
+      "scan_id": "scan_8f3a1c2d",
+      "status": "processing"
+    }
+  },
+  "get_scan_done": {
+    "method": "GET",
+    "path": "/api/v1/similarity/scans/scan_8f3a1c2d",
+    "body": {
+      "scan_id": "scan_8f3a1c2d",
+      "status": "done",
+      "results": [
+        {
+          "submission_id": "sub-001",
+          "student_id": "SV001",
+          "max_similarity": 100,
+          "matched_with_submission_id": "sub-002",
+          "matched_lines": [
+            {
+              "from_line": 2,
+              "to_line": 9
+            },
+            {
+              "from_line": 12,
+              "to_line": 20
+            }
+          ],
+          "ai_explanation": "Hai bài giống cấu trúc ở dòng 2–9, 12–20 (100%), chỉ khác tên biến, định dạng hoặc giá trị hằng; nghi ngờ sao chép với bài sub-002.",
+          "risk_level": "high",
+          "report_url": "https://app.example.com/api/mock/1.1/reports/scan_8f3a1c2d/sub-001"
+        },
+        {
+          "submission_id": "sub-002",
+          "student_id": "SV002",
+          "max_similarity": 100,
+          "matched_with_submission_id": "sub-001",
+          "matched_lines": [
+            {
+              "from_line": 1,
+              "to_line": 19
+            }
+          ],
+          "ai_explanation": "Hai bài giống cấu trúc ở dòng 1–19 (100%), chỉ khác tên biến, định dạng hoặc giá trị hằng; nghi ngờ sao chép với bài sub-001.",
+          "risk_level": "high",
+          "report_url": "https://app.example.com/api/mock/1.1/reports/scan_8f3a1c2d/sub-002"
+        },
+        {
+          "submission_id": "sub-003",
+          "student_id": "SV003",
+          "max_similarity": 0,
+          "matched_with_submission_id": null,
+          "matched_lines": [],
+          "ai_explanation": "Không phát hiện đoạn mã nào giống với bài khác trong cùng lượt quét.",
+          "risk_level": "low",
+          "report_url": "https://app.example.com/api/mock/1.1/reports/scan_8f3a1c2d/sub-003"
+        }
+      ]
+    }
+  }
+}
