@@ -1,20 +1,12 @@
-import { and, eq, gt } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import type { Db } from "../db/client";
-import { sessions, users } from "../db/schema";
-import { randomToken, sha256Hex } from "../lib/crypto";
-import type { AppEnv, User } from "../types";
+import type { AppEnv } from "../types";
 
 export const SESSION_COOKIE = "ca_session";
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const isSecure = (c: Context<AppEnv>) => c.env.APP_URL.startsWith("https://");
 
-export async function createSession(c: Context<AppEnv>, userId: string) {
-  const token = randomToken();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await c.var.db.insert(sessions).values({ id: await sha256Hex(token), userId, expiresAt });
+function setSessionCookie(c: Context<AppEnv>, token: string, expiresAt: Date) {
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
     secure: isSecure(c),
@@ -24,26 +16,23 @@ export async function createSession(c: Context<AppEnv>, userId: string) {
   });
 }
 
-export async function destroySession(c: Context<AppEnv>) {
-  const token = getCookie(c, SESSION_COOKIE);
-  if (token) await c.var.db.delete(sessions).where(eq(sessions.id, await sha256Hex(token)));
-  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+export async function createSession(c: Context<AppEnv>, userId: string) {
+  const { token, expiresAt } = await c.var.services.auth.createSession(userId);
+  setSessionCookie(c, token, expiresAt);
 }
 
-async function findUserBySession(db: Db, token: string): Promise<User | null> {
-  const rows = await db
-    .select({ user: users })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, await sha256Hex(token)), gt(sessions.expiresAt, new Date())))
-    .limit(1);
-  return rows[0]?.user ?? null;
+export async function destroySession(c: Context<AppEnv>) {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (token) await c.var.services.auth.destroySession(token);
+  deleteCookie(c, SESSION_COOKIE, { path: "/" });
 }
 
 /** Attaches c.var.user (or null) to every request. */
 export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE);
-  c.set("user", token ? await findUserBySession(c.var.db, token) : null);
+  const session = token ? await c.var.services.auth.userForSession(token) : null;
+  c.set("user", session?.user ?? null);
+  if (token && session?.renewedUntil) setSessionCookie(c, token, session.renewedUntil);
   await next();
 };
 

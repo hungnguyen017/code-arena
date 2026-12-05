@@ -10,6 +10,17 @@ apps/web        React + Vite
 packages/shared Shared Zod schemas
 ```
 
+API layers (`apps/api/src`):
+
+```
+routes/        HTTP only: validate input (Zod), call a service, return JSON. Handlers are one-liners.
+services/      Business rules; throw AppError (lib/errors.ts). Built per request by createServices(db, env) → c.var.services.
+repositories/  All Drizzle queries, one per aggregate; take Db or a transaction (repos.transaction(tx => …)).
+mappers/       DB row → API DTO.
+workflows/     Cloudflare Workflows (judge, grade-assignment) orchestrating services/repositories.
+ai/ sandbox/ similarity/ metrics/   Integrations and pure logic.
+```
+
 ## Running locally
 
 Requirements: Node 22+, Docker (OrbStack).
@@ -60,11 +71,10 @@ redirected to stderr). Test case: input = JSON array of arguments (`[1, 2]`, `[[
   (`Input: a = 1, b = 2`, `Output: 3`).
 
 - Sandbox: onlinecompiler.io (`apps/api/src/sandbox`), driver in `apps/api/src/sandbox/driver.ts`.
-- Test the driver locally (needs `python3` and `clang++`/`g++`):
-  ```bash
-  npx esbuild apps/api/scripts/driver-check.ts --bundle --platform=node --format=esm --outfile=/tmp/driver-check.mjs --log-level=warning && node /tmp/driver-check.mjs
-  ```
-- Old stdin/stdout assignments (`signature = null`) can no longer be graded. To migrate the demo assignment `DEMO01`: `apps/api/scripts/migrate-demo01.ts`.
+- Driver tests run real `python3` and `clang++`/`g++` (skipped when missing): `npm test`.
+- Old stdin/stdout assignments (`signature = null`) can no longer be graded.
+- **Rubric**: criteria with max points (total 10). Each criterion can have optional **level descriptions**
+  (e.g. `1 → "Sai hầu hết test"`, `4 → "Đúng mọi test"`). They are display only: shown on the assignment page and given to the AI as guidance.
 
 ## AI grading
 
@@ -82,8 +92,18 @@ Submissions flagged for suspected copying, or whose self-check failed, **wait fo
 - **AI Harness** (`apps/api/src/ai`): prompts `v1`/`v2`/`v3` ↔ plans A/B/C, 3 tools
   (`xem_ket_qua_chay_test`, `xem_thong_so_code`, `lay_bao_cao_tu_nhom_1_1`), structured output,
   self-check (score sum, exceeding max, leaked solution, viva questions on the suspected lines) and automatic regrading.
-- Checks: `ai-check.ts`, `similarity-check.ts`, `metrics-check.ts`, `driver-check.ts` in `apps/api/scripts`.
 - Test the cron locally: `npx wrangler dev --test-scheduled` then `curl localhost:8787/cdn-cgi/handler/scheduled`.
+
+## Tests
+
+```bash
+npm test                                   # vitest: apps/api/test (AI harness, metrics, similarity mock, driver)
+npm -w @code-arena/api run test:watch
+cd apps/api && npx vitest run test/ai.test.ts   # one file
+```
+
+`apps/api/scripts/llm-stub.mjs` is not a test: it is a fake OpenAI server for demoing AI grading without an API key.
+`scripts/ci/*.mjs` are used by the deploy workflow only.
 
 ## Deploy (Cloudflare Workers + Neon)
 
