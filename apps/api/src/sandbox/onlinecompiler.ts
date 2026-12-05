@@ -132,7 +132,8 @@ export class OnlineCompilerRunner implements SandboxRunner {
       res.tests.forEach((r, j) => {
         results.tests.push({
           testId: batch[j]!.id,
-          verdict: mapVerdict(r.verdict),
+          // Lỗi biên dịch: dịch vụ đánh dấu mọi test "skipped" → coi là CE.
+          verdict: res.compile_error ? "CE" : mapVerdict(r.verdict),
           timeMs: toMs(r.time),
           memoryKb: toKb(r.memory),
           stdout: r.output ?? "",

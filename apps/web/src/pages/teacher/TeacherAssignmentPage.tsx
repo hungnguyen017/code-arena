@@ -8,7 +8,7 @@ import { GradeButton, GradingProgress } from "@/components/grading/GradingContro
 import { GradingBadge } from "@/components/teacher/GradingBadge";
 import { Markdown } from "@/components/Markdown";
 import { SubmissionStatusBadge } from "@/components/VerdictBadge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
+import { isDatasetAssignment } from "../../lib/experimentsApi";
 import { LANGUAGE_LABEL, deleteAssignment, formatDateTime, getAssignment, getGradebook, getGradingState, listSubmissions, startGrading } from "../../lib/teacherApi";
 
 export function TeacherAssignmentPage() {
@@ -126,6 +127,15 @@ export function TeacherAssignmentPage() {
   return (
     <div className="flex flex-col gap-4">
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      {isDatasetAssignment(a) && (
+        <Alert>
+          <AlertTitle>Bài tập dữ liệu thực nghiệm</AlertTitle>
+          <AlertDescription>
+            Bài này chỉ dùng cho thực nghiệm, không chấm điểm chính thức.{" "}
+            <Link to="/experiments" className="font-medium underline">Đi tới Thực nghiệm</Link>
+          </AlertDescription>
+        </Alert>
+      )}
       <Card>
         <CardHeader>
           <div className="flex items-start justify-between gap-3">
@@ -134,7 +144,7 @@ export function TeacherAssignmentPage() {
               <div><GradingBadge status={a.gradingStatus} /></div>
             </div>
             <div className="flex gap-2">
-              <GradeButton state={gstate} starting={starting} onStart={onGrade} />
+              {!isDatasetAssignment(a) && <GradeButton state={gstate} starting={starting} onStart={onGrade} />}
               <Button asChild variant="outline">
                 <Link to={`/assignments/${a.id}/edit`}><Pencil />Sửa</Link>
               </Button>

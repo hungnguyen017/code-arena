@@ -39,9 +39,10 @@ submissionRoutes.post("/assignments/:id/submissions", async (c) => {
   const user = c.var.user!;
   const assignment = await db.query.assignments.findFirst({
     where: eq(assignments.id, id),
-    columns: { id: true, language: true, deadlineAt: true },
+    columns: { id: true, language: true, deadlineAt: true, isDataset: true },
   });
-  if (!assignment) return c.json({ error: "not_found" }, 404);
+  // Bài tập thuộc bộ dữ liệu thực nghiệm: SV không thấy/không nộp được.
+  if (!assignment || (assignment.isDataset && user.role !== "teacher")) return c.json({ error: "not_found" }, 404);
   // GV luôn được nộp (để kiểm tra lời giải mẫu).
   if (user.role !== "teacher" && assignment.deadlineAt && assignment.deadlineAt.getTime() < Date.now()) {
     return c.json({ error: "deadline_passed" }, 403);
@@ -79,7 +80,7 @@ submissionRoutes.post("/assignments/:id/run", async (c) => {
 
   const db = c.var.db;
   const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, id) });
-  if (!assignment) return c.json({ error: "not_found" }, 404);
+  if (!assignment || (assignment.isDataset && c.var.user!.role !== "teacher")) return c.json({ error: "not_found" }, 404);
   const samples = await db
     .select()
     .from(testCases)
@@ -200,8 +201,11 @@ submissionRoutes.get("/assignments/:id/submissions", async (c) => {
   const db = c.var.db;
   const user = c.var.user!;
 
-  const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, id), columns: { id: true } });
-  if (!assignment) return c.json({ error: "not_found" }, 404);
+  const assignment = await db.query.assignments.findFirst({
+    where: eq(assignments.id, id),
+    columns: { id: true, isDataset: true },
+  });
+  if (!assignment || (assignment.isDataset && user.role !== "teacher")) return c.json({ error: "not_found" }, 404);
 
   const where =
     user.role === "teacher"

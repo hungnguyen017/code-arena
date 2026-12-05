@@ -2,7 +2,14 @@ import { runHarness } from "./harness";
 import type { GradeOptions, GradeResult, GradingContext } from "./types";
 
 export * from "./types";
-export { checkGradingOutput, type SelfCheckOptions } from "./selfcheck";
+export {
+  checkGradingOutput,
+  checkGradingOutputDetailed,
+  type SelfCheckCode,
+  type SelfCheckIssue,
+  type SelfCheckOptions,
+} from "./selfcheck";
+export { LlmError, parseRateLimit } from "./llm";
 export { buildGradingJsonSchema, parseGradingOutput } from "./schema";
 export { SYSTEM_PROMPTS, buildUserMessage, numberLines } from "./prompts";
 export { TOOL_NAMES, TOOL_SPECS, executeTool } from "./tools";
