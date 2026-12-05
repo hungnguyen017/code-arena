@@ -172,6 +172,11 @@ export function TeacherAssignmentPage() {
                   <li key={c.id}>
                     <b>{c.name}</b> ({c.maxPoints} điểm)
                     {c.description && <span className="text-muted-foreground"> - {c.description}</span>}
+                    {c.levels.length > 0 && (
+                      <ul className="m-0 list-none pl-0 text-muted-foreground">
+                        {c.levels.map((l) => <li key={l.points}>{l.points}đ — {l.description}</li>)}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>

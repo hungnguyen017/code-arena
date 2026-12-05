@@ -16,13 +16,31 @@ import { DEFAULT_SIGNATURE, SignatureEditor } from "../../components/signature/S
 import { TestCaseEditor, splitInput, testInput, type TestRow } from "../../components/signature/TestCaseEditor";
 import { createAssignment, getAssignment, updateAssignment } from "../../lib/teacherApi";
 
-type CritRow = { key: number; id?: string; critKey: string; name: string; description: string; maxPoints: string };
+type LevelRow = { key: number; points: string; description: string };
+type CritRow = { key: number; id?: string; critKey: string; name: string; description: string; maxPoints: string; levels: LevelRow[] };
 
 let seq = 1;
 const newTest = (isSample = false): TestRow => ({ key: seq++, args: [], expectedOutput: "", raw: false, rawInput: "[]", isSample, note: "" });
 const newCrit = (critKey = "", name = "", description = "", maxPoints = "1"): CritRow => ({
-  key: seq++, critKey, name, description, maxPoints,
+  key: seq++, critKey, name, description, maxPoints, levels: [],
 });
+
+/** Validation hints for one criterion's levels. */
+function levelHints(c: CritRow): string[] {
+  const max = Number(c.maxPoints);
+  const out: string[] = [];
+  const seen = new Set<number>();
+  let dup = false;
+  for (const l of c.levels) {
+    const p = Number(l.points);
+    if (l.points.trim() === "" || Number.isNaN(p)) continue;
+    if (max > 0 && p > max) out.push(`Mức ${p} vượt điểm tối đa (${max}).`);
+    if (seen.has(p)) dup = true;
+    seen.add(p);
+  }
+  if (dup) out.push("Có hai mức trùng số điểm.");
+  return out;
+}
 const defaultRubric = () => [
   newCrit("correctness", "Đúng đắn", "Chương trình cho kết quả đúng trên các test.", "5"),
   newCrit("algorithm", "Tối ưu thuật toán", "Độ phức tạp và cách chọn thuật toán hợp lý.", "3"),
@@ -84,6 +102,7 @@ export function AssignmentEditorPage() {
         })));
         setRubric(a.rubric.map((c) => ({
           key: seq++, id: c.id, critKey: c.key, name: c.name, description: c.description, maxPoints: String(c.maxPoints),
+          levels: c.levels.map((l) => ({ key: seq++, points: String(l.points), description: l.description })),
         })));
         setLoading(false);
       },
@@ -93,6 +112,9 @@ export function AssignmentEditorPage() {
 
   const patchTest = (key: number, p: Partial<TestRow>) => setTests((l) => l.map((t) => (t.key === key ? { ...t, ...p } : t)));
   const patchCrit = (key: number, p: Partial<CritRow>) => setRubric((l) => l.map((c) => (c.key === key ? { ...c, ...p } : c)));
+
+  const patchLevel = (ck: number, lk: number, p: Partial<LevelRow>) =>
+    patchCrit(ck, { levels: (rubric.find((c) => c.key === ck)?.levels ?? []).map((l) => (l.key === lk ? { ...l, ...p } : l)) });
 
   const total = rubric.reduce((s, c) => s + (Number(c.maxPoints) || 0), 0);
   const totalOk = Math.abs(total - RUBRIC_TOTAL) < 1e-6;
@@ -117,6 +139,9 @@ export function AssignmentEditorPage() {
       rubric: rubric.map((c) => ({
         ...(c.id ? { id: c.id } : {}),
         key: c.critKey.trim(), name: c.name.trim(), description: c.description, maxPoints: Number(c.maxPoints),
+        levels: c.levels
+          .map((l) => ({ points: Number(l.points), description: l.description.trim() }))
+          .sort((a, b) => a.points - b.points),
       })),
     });
     if (!parsed.success) {
@@ -283,6 +308,23 @@ export function AssignmentEditorPage() {
                 <Label htmlFor={`desc-${c.key}`}>Mô tả</Label>
                 <Input id={`desc-${c.key}`} className="bg-background" value={c.description} maxLength={1000} onChange={(e) => patchCrit(c.key, { description: e.target.value })} />
               </div>
+              <details className="rounded-md border bg-background px-3 py-2" open={c.levels.length > 0}>
+                <summary className="cursor-pointer text-sm font-medium">Mô tả mức điểm{c.levels.length > 0 && ` (${c.levels.length})`}</summary>
+                <div className="mt-2 flex flex-col gap-2">
+                  <p className="text-sm text-muted-foreground">Chỉ để tham khảo cho SV, giáo viên và AI; điểm vẫn nhập tự do.</p>
+                  {c.levels.map((l) => (
+                    <div className="grid grid-cols-[90px_1fr_auto] items-center gap-2" key={l.key}>
+                      <Input aria-label="Điểm" type="number" min={0} max={10} step={0.5} placeholder="Điểm" value={l.points} onChange={(e) => patchLevel(c.key, l.key, { points: e.target.value })} />
+                      <Input aria-label="Mô tả mức" placeholder="Mô tả mức điểm này" maxLength={500} value={l.description} onChange={(e) => patchLevel(c.key, l.key, { description: e.target.value })} />
+                      <Button type="button" variant="ghost" size="icon" aria-label="Xoá mức" className="text-destructive hover:text-destructive" onClick={() => patchCrit(c.key, { levels: c.levels.filter((x) => x.key !== l.key) })}><Trash2 /></Button>
+                    </div>
+                  ))}
+                  {levelHints(c).map((h) => <p key={h} className="text-sm text-destructive">{h}</p>)}
+                  <div>
+                    <Button type="button" variant="outline" size="sm" disabled={c.levels.length >= 10} onClick={() => patchCrit(c.key, { levels: [...c.levels, { key: seq++, points: "", description: "" }] })}><Plus />Thêm mức</Button>
+                  </div>
+                </div>
+              </details>
             </div>
           ))}
           <div>
