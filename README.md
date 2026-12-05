@@ -47,6 +47,24 @@ Callback URL khi dev (đi qua Vite proxy):
 
 Các cấu hình còn lại (LLM, Nhóm 1.1, sandbox, luật gắn cờ, email giảng viên) chỉnh trên trang **Cài đặt** của giảng viên.
 
+## Chấm điểm AI
+
+Giảng viên bấm **Chấm bài** (hoặc cron tự chạy khi hết hạn nộp) → workflow `grade-assignment`:
+gửi bài mới nhất của mỗi SV sang Nhóm 1.1 quét tương đồng → AI chấm từng bài theo rubric → bảng điểm.
+Bài bị gắn cờ nghi chép hoặc self-check thất bại sẽ **chờ GV duyệt** trước khi SV thấy điểm.
+
+- **Nhóm 1.1**: Settings → *Kết nối Nhóm 1.1* → bật *Dùng Mock 1.1* để dùng bản giả lập có sẵn
+  (`/api/mock/1.1/api/v1/similarity/scans`). Ví dụ request/response: `docs/nhom-1.1-mock-response.json`.
+- **LLM**: Settings → *AI chấm điểm* → nhập API key OpenAI + model. Chưa có key thì dùng LLM giả:
+  ```bash
+  node apps/api/scripts/llm-stub.mjs   # http://localhost:8899/v1, key "stub", model "stub-grader"
+  ```
+- **AI Harness** (`apps/api/src/ai`): prompt `v1`/`v2`/`v3` ↔ phương án A/B/C, 3 tool
+  (`xem_ket_qua_chay_test`, `xem_thong_so_code`, `lay_bao_cao_tu_nhom_1_1`), structured output,
+  self-check (cộng điểm, vượt max, lộ lời giải, câu hỏi vấn đáp đúng dòng nghi chép) và tự chấm lại.
+- Kiểm thử: `ai-check.ts`, `similarity-check.ts`, `metrics-check.ts` trong `apps/api/scripts`.
+- Cron test local: `npx wrangler dev --test-scheduled` rồi `curl localhost:8787/cdn-cgi/handler/scheduled`.
+
 ## Đổi schema DB
 
 Sửa `apps/api/src/db/schema.ts` → `npm run db:generate` → `npm run db:migrate`.

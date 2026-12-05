@@ -204,6 +204,16 @@ export const similarityResults = pgTable(
   (t) => [uniqueIndex("similarity_results_scan_submission").on(t.scanId, t.submissionId)],
 );
 
+/** Dữ liệu của Mock 1.1 (giả lập API Nhóm 1.1 khi họ chưa sẵn sàng). */
+export const mockSimilarityScans = pgTable("mock_similarity_scans", {
+  id: text("id").primaryKey(),
+  request: jsonb("request").notNull(),
+  /** Kết quả tính sẵn lúc tạo scan; GET trả "processing" cho tới khi readyAt. */
+  results: jsonb("results").notNull(),
+  readyAt: timestamp("ready_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
 // ---------- Chấm điểm ----------
 
 export const experimentRuns = pgTable("experiment_runs", {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { GradeView } from "./grading";
 
 /**
  * Hợp đồng API cho bài tập, bài nộp, kết quả chạy test và chỉ số code.
@@ -164,6 +165,8 @@ export type SubmissionDetail = {
   errorMessage: string | null;
   tests: TestRunView[];
   metrics: CodeMetrics | null;
+  /** Điểm + nhận xét AI (null nếu chưa chấm; SV không thấy khi đang chờ GV duyệt). */
+  grade: GradeView | null;
   createdAt: string;
   judgedAt: string | null;
 };

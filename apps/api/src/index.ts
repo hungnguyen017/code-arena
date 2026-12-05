@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { authRoutes } from "./auth/oauth";
 import { loadUser } from "./auth/session";
 import { createDb } from "./db/client";
+import { startDueGradings } from "./grading/start";
 import { assignmentRoutes } from "./routes/assignments";
+import { gradingRoutes } from "./routes/grading";
+import { mock11Routes } from "./routes/mock11";
 import { settingsRoutes } from "./routes/settings";
 import { submissionRoutes } from "./routes/submissions";
 import type { AppEnv } from "./types";
@@ -26,6 +29,8 @@ app.route("/auth", authRoutes);
 app.route("/settings", settingsRoutes);
 // submissionRoutes định nghĩa đường dẫn đầy đủ (/assignments/:id/submissions, /submissions/:id, ...).
 app.route("/", submissionRoutes);
+app.route("/", gradingRoutes);
+app.route("/mock/1.1", mock11Routes);
 app.route("/assignments", assignmentRoutes);
 
 app.onError((err, c) => {
@@ -33,5 +38,17 @@ app.onError((err, c) => {
   return c.json({ error: "internal_error" }, 500);
 });
 
-export default app;
+/** Cron (mỗi 5 phút): tự chấm các bài tập đã quá hạn nộp. */
+const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env, ctx) => {
+  const { db, client } = createDb(env.HYPERDRIVE.connectionString);
+  try {
+    const started = await startDueGradings(db, env);
+    if (started.length) console.log("auto grading started", started);
+  } finally {
+    ctx.waitUntil(client.end());
+  }
+};
+
+export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;
 export { JudgeSubmissionWorkflow } from "./workflows/judge";
+export { GradeAssignmentWorkflow } from "./workflows/grade";

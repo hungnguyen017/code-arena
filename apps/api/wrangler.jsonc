@@ -24,8 +24,18 @@
       "name": "judge-submission",
       "binding": "JUDGE_WORKFLOW",
       "class_name": "JudgeSubmissionWorkflow"
+    },
+    // Chấm cả bài tập: quét Nhóm 1.1 → AI chấm từng bài (src/workflows/grade.ts).
+    {
+      "name": "grade-assignment",
+      "binding": "GRADE_WORKFLOW",
+      "class_name": "GradeAssignmentWorkflow"
     }
   ],
+  // Mỗi 5 phút: bài tập đã hết hạn nộp mà chưa chấm → tự khởi chạy grade-assignment.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Prompt AI viết dạng Markdown, import thành chuỗi.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "vars": {
     // Origin người dùng truy cập (dev: Vite proxy). Dùng để tạo OAuth redirect URI.
     "APP_URL": "http://localhost:5180"
