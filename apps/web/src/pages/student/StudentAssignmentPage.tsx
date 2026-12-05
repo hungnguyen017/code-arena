@@ -1,15 +1,28 @@
 import type { AssignmentDetail, RunResult, SubmissionListItem } from "@code-arena/shared";
+import { CircleAlert, Loader2, Play, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { CodeEditor } from "../../components/CodeEditor";
-import { CodeTestTable, CompileErrorBox } from "../../components/CodeTestResults";
-import { Markdown } from "../../components/Markdown";
-import { SubmissionStatusBadge } from "../../components/VerdictBadge";
-import { ApiError, errorMessage } from "../../lib/api";
-import { formatDeadline, getAssignment, getSubmission, listSubmissions, runSamples, submitCode } from "../../lib/studentApi";
+import { toast } from "sonner";
+import { CodeEditor } from "@/components/CodeEditor";
+import { CodeTestTable, CompileErrorBox } from "@/components/CodeTestResults";
+import { Markdown } from "@/components/Markdown";
+import { SubmissionStatusBadge } from "@/components/VerdictBadge";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ApiError, errorMessage } from "@/lib/api";
+import { formatDeadline, getAssignment, getSubmission, listSubmissions, runSamples, submitCode } from "@/lib/studentApi";
 
-const card = "rounded-xl border border-gray-300 bg-white p-5";
-const mono = "overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 font-mono text-xs";
+const mono = "overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-xs";
 
 export function StudentAssignmentPage() {
   const { id = "" } = useParams();
@@ -18,9 +31,9 @@ export function StudentAssignmentPage() {
   const [history, setHistory] = useState<SubmissionListItem[]>([]);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [result, setResult] = useState<RunResult | null>(null);
   const [busy, setBusy] = useState<"run" | "submit" | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const draftKey = `code-arena:draft:${id}`;
 
@@ -61,34 +74,47 @@ export function StudentAssignmentPage() {
     [draftKey],
   );
 
-  if (error) return <p className="error">{error}</p>;
-  if (!a || code === null) return <p className="muted">Đang tải…</p>;
+  if (error)
+    return (
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  if (!a || code === null)
+    return (
+      <div className="grid gap-4">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-8 w-80" />
+        <div className="grid gap-5 xl:grid-cols-2">
+          <Skeleton className="h-96" />
+          <Skeleton className="h-96" />
+        </div>
+      </div>
+    );
 
   const d = formatDeadline(a.deadlineAt);
   const samples = a.testCases.filter((t) => t.isSample);
 
   async function run() {
-    if (!a || !code?.trim()) return setActionError("Chưa có code để chạy.");
+    if (!a || !code?.trim()) return void toast.error("Chưa có code để chạy.");
     setBusy("run");
-    setActionError(null);
     try {
       setResult(await runSamples(a.id, code));
     } catch (e) {
       if (e instanceof ApiError && (e.body as { error?: string } | null)?.error === "no_sample_tests")
-        setActionError("Bài này chưa có test mẫu để chạy thử.");
+        toast.error("Bài này chưa có test mẫu để chạy thử.");
       else if (e instanceof ApiError && e.status === 502)
-        setActionError(`Lỗi hệ thống chấm: ${(e.body as { message?: string } | null)?.message ?? ""}`);
-      else setActionError(errorMessage(e));
+        toast.error(`Lỗi hệ thống chấm: ${(e.body as { message?: string } | null)?.message ?? ""}`);
+      else toast.error(errorMessage(e));
     } finally {
       setBusy(null);
     }
   }
 
   async function submit() {
-    if (!a || !code?.trim()) return setActionError("Chưa có code để nộp.");
-    if (!window.confirm("Nộp bài? Bài nộp mới nhất sẽ được dùng để chấm.")) return;
+    if (!a || !code?.trim()) return void toast.error("Chưa có code để nộp.");
     setBusy("submit");
-    setActionError(null);
     try {
       const { id: sid } = await submitCode(a.id, code);
       window.clearTimeout(timer.current);
@@ -96,120 +122,160 @@ export function StudentAssignmentPage() {
       navigate(`/submissions/${sid}`);
     } catch (e) {
       if (e instanceof ApiError && (e.body as { error?: string } | null)?.error === "deadline_passed")
-        setActionError("Đã quá hạn nộp bài.");
-      else setActionError(errorMessage(e));
+        toast.error("Đã quá hạn nộp bài.");
+      else toast.error(errorMessage(e));
       setBusy(null);
     }
   }
 
   return (
-    <div>
-      <Link to="/" className="text-sm text-blue-600 hover:underline">← Danh sách bài tập</Link>
-      <h2 className="mb-4 mt-1 text-xl font-semibold">
-        <span className="mr-2 font-mono text-base text-gray-500">{a.code}</span>
-        {a.title}
-      </h2>
+    <div className="grid gap-4">
+      <div className="grid gap-2">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild><Link to="/">Danh sách bài tập</Link></BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem><BreadcrumbPage>{a.code}</BreadcrumbPage></BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <h2 className="text-xl font-semibold">
+          <span className="mr-2 font-mono text-base text-muted-foreground">{a.code}</span>
+          {a.title}
+        </h2>
+      </div>
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <div className="grid gap-4">
-          <section className={card}>
-            <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-gray-600">
-              <span>Ngôn ngữ: <b>{a.language === "cpp" ? "C++" : "Python"}</b></span>
-              <span>Thời gian: <b>{a.timeLimitMs} ms</b></span>
-              <span>Bộ nhớ: <b>{a.memoryLimitMb} MB</b></span>
-              <span>
-                Hạn nộp: <b className={d.past ? "text-red-600" : ""}>{d.past ? "Đã hết hạn" : d.text}</b>
-              </span>
-            </div>
-            <Markdown>{a.statementMd}</Markdown>
-          </section>
+          <Card>
+            <CardContent className="grid gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">{a.language === "cpp" ? "C++" : "Python"}</Badge>
+                <Badge variant="outline">Thời gian: {a.timeLimitMs} ms</Badge>
+                <Badge variant="outline">Bộ nhớ: {a.memoryLimitMb} MB</Badge>
+                {d.past ? <Badge variant="destructive">Đã hết hạn</Badge> : <Badge variant="outline">Hạn nộp: {d.text}</Badge>}
+              </div>
+              <Separator />
+              <Markdown>{a.statementMd}</Markdown>
+            </CardContent>
+          </Card>
           {a.rubric.length > 0 && (
-            <section className={card}>
-              <h3 className="mb-2 font-semibold">Tiêu chí chấm</h3>
-              <ul className="grid gap-2 text-sm">
-                {a.rubric.map((c) => (
-                  <li key={c.id} className="flex justify-between gap-4">
-                    <span>
-                      <b>{c.name}</b>
-                      {c.description && <span className="block text-gray-500">{c.description}</span>}
-                    </span>
-                    <span className="whitespace-nowrap font-medium">{c.maxPoints} điểm</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <Card>
+              <CardHeader><CardTitle>Tiêu chí chấm</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="grid gap-3 text-sm">
+                  {a.rubric.map((c) => (
+                    <li key={c.id} className="flex justify-between gap-4">
+                      <span>
+                        <b>{c.name}</b>
+                        {c.description && <span className="block text-muted-foreground">{c.description}</span>}
+                      </span>
+                      <Badge variant="secondary" className="h-fit whitespace-nowrap">{c.maxPoints} điểm</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
           )}
-          <section className={card}>
-            <h3 className="mb-2 font-semibold">Test mẫu</h3>
-            {samples.length === 0 && <p className="muted">Không có test mẫu.</p>}
-            <div className="grid gap-3">
+          <Card>
+            <CardHeader><CardTitle>Test mẫu</CardTitle></CardHeader>
+            <CardContent className="grid gap-3">
+              {samples.length === 0 && <p className="text-sm text-muted-foreground">Không có test mẫu.</p>}
               {samples.map((t, i) => (
                 <div key={t.id}>
-                  <div className="mb-1 text-xs font-medium text-gray-500">
+                  <div className="mb-1 text-xs font-medium text-muted-foreground">
                     Ví dụ {i + 1}
                     {t.note ? ` — ${t.note}` : ""}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div>
-                      <div className="mb-1 text-xs text-gray-500">Input</div>
+                      <div className="mb-1 text-xs text-muted-foreground">Input</div>
                       <pre className={mono}>{t.input}</pre>
                     </div>
                     <div>
-                      <div className="mb-1 text-xs text-gray-500">Output</div>
+                      <div className="mb-1 text-xs text-muted-foreground">Output</div>
                       <pre className={mono}>{t.expectedOutput}</pre>
                     </div>
                   </div>
                 </div>
               ))}
-            </div>
-            {a.hiddenTestCount > 0 && <p className="mt-3 text-sm text-gray-500">+ {a.hiddenTestCount} test ẩn</p>}
-          </section>
+              {a.hiddenTestCount > 0 && <p className="text-sm text-muted-foreground">+ {a.hiddenTestCount} test ẩn</p>}
+            </CardContent>
+          </Card>
         </div>
 
         <div className="grid gap-4">
-          <section className={card}>
-            <CodeEditor value={code} onChange={onChange} language={a.language} />
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button type="button" className="btn" disabled={busy !== null} onClick={run}>
-                {busy === "run" ? "Đang chạy…" : "Chạy thử (test mẫu)"}
-              </button>
-              <button type="button" className="btn btn-primary" disabled={busy !== null || d.past} onClick={submit}>
-                {busy === "submit" ? "Đang nộp…" : "Nộp bài"}
-              </button>
-              {d.past && <span className="text-sm text-red-600">Đã hết hạn nộp</span>}
-            </div>
-            {actionError && <p className="error mt-3">{actionError}</p>}
-            {result && (
-              <div className="mt-4">
-                <h3 className="mb-1 font-semibold">Kết quả chạy thử</h3>
-                {result.compileError ? <CompileErrorBox text={result.compileError} /> : <CodeTestTable tests={result.tests} />}
+          <Card>
+            <CardHeader><CardTitle>Bài làm</CardTitle></CardHeader>
+            <CardContent className="grid gap-3">
+              <CodeEditor value={code} onChange={onChange} language={a.language} />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" disabled={busy !== null} onClick={run}>
+                  {busy === "run" ? <Loader2 className="animate-spin" /> : <Play />}
+                  {busy === "run" ? "Đang chạy…" : "Chạy thử (test mẫu)"}
+                </Button>
+                <Button disabled={busy !== null || d.past} onClick={() => setConfirmOpen(true)}>
+                  {busy === "submit" ? <Loader2 className="animate-spin" /> : <Send />}
+                  {busy === "submit" ? "Đang nộp…" : "Nộp bài"}
+                </Button>
+                {d.past && <span className="text-sm text-destructive">Đã hết hạn nộp</span>}
               </div>
-            )}
-          </section>
-          <section className={card}>
-            <h3 className="mb-2 font-semibold">Lịch sử nộp bài</h3>
-            {history.length === 0 ? (
-              <p className="muted">Bạn chưa nộp bài nào.</p>
-            ) : (
-              <ul className="grid gap-1">
-                {history.map((s) => (
-                  <li key={s.id}>
-                    <Link
-                      to={`/submissions/${s.id}`}
-                      className="flex items-center justify-between gap-3 rounded px-2 py-1.5 text-sm text-inherit no-underline hover:bg-gray-50"
-                    >
-                      <span>{new Date(s.createdAt).toLocaleString("vi-VN")}</span>
-                      <span className="flex items-center gap-3">
-                        <span className="text-gray-500">{s.passed}/{s.total}</span>
-                        <SubmissionStatusBadge status={s.status} verdict={s.verdict} />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+              {result && (
+                <div className="grid gap-2">
+                  <h3 className="font-semibold">Kết quả chạy thử</h3>
+                  {result.compileError ? <CompileErrorBox text={result.compileError} /> : <CodeTestTable tests={result.tests} />}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle>Lịch sử nộp bài</CardTitle></CardHeader>
+            <CardContent>
+              {history.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Bạn chưa nộp bài nào.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Thời gian nộp</TableHead>
+                      <TableHead>Đạt</TableHead>
+                      <TableHead className="text-right">Kết quả</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {history.map((s) => (
+                      <TableRow key={s.id} className="cursor-pointer" onClick={() => navigate(`/submissions/${s.id}`)}>
+                        <TableCell>
+                          <Link to={`/submissions/${s.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                            {new Date(s.createdAt).toLocaleString("vi-VN")}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">{s.passed}/{s.total}</TableCell>
+                        <TableCell className="text-right">
+                          <SubmissionStatusBadge status={s.status} verdict={s.verdict} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Nộp bài?</AlertDialogTitle>
+            <AlertDialogDescription>Bài nộp mới nhất sẽ được dùng để chấm.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Hủy</AlertDialogCancel>
+            <AlertDialogAction onClick={submit}>Nộp bài</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

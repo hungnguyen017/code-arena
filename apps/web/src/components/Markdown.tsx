@@ -1,13 +1,35 @@
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+const components: Components = {
+  h1: ({ node: _n, ...p }) => <h1 className="mb-2 mt-4 text-xl font-semibold first:mt-0" {...p} />,
+  h2: ({ node: _n, ...p }) => <h2 className="mb-2 mt-4 text-lg font-semibold first:mt-0" {...p} />,
+  h3: ({ node: _n, ...p }) => <h3 className="mb-1 mt-3 font-semibold first:mt-0" {...p} />,
+  p: ({ node: _n, ...p }) => <p className="my-2 first:mt-0 last:mb-0" {...p} />,
+  a: ({ node: _n, ...p }) => <a className="text-primary underline underline-offset-2" target="_blank" rel="noreferrer" {...p} />,
+  ul: ({ node: _n, ...p }) => <ul className="my-2 list-disc pl-6" {...p} />,
+  ol: ({ node: _n, ...p }) => <ol className="my-2 list-decimal pl-6" {...p} />,
+  li: ({ node: _n, ...p }) => <li className="my-0.5" {...p} />,
+  blockquote: ({ node: _n, ...p }) => <blockquote className="my-2 border-l-4 pl-3 text-muted-foreground" {...p} />,
+  hr: () => <hr className="my-4 border-border" />,
+  pre: ({ node: _n, ...p }) => <pre className="my-2 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs [&_code]:bg-transparent [&_code]:p-0" {...p} />,
+  code: ({ node: _n, ...p }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]" {...p} />,
+  table: ({ node: _n, ...p }) => <Table className="my-2" {...p} />,
+  thead: ({ node: _n, ...p }) => <TableHeader {...p} />,
+  tbody: ({ node: _n, ...p }) => <TableBody {...p} />,
+  tr: ({ node: _n, ...p }) => <TableRow {...p} />,
+  th: ({ node: _n, ...p }) => <TableHead {...(p as object)} />,
+  td: ({ node: _n, ...p }) => <TableCell {...(p as object)} />,
+};
 
 /** Render markdown an toàn (không bật HTML thô). */
 export function Markdown({ children }: { children: string }) {
   return (
-    <div
-      className="text-sm leading-relaxed [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-gray-300 [&_blockquote]:pl-3 [&_blockquote]:text-gray-600 [&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:font-mono [&_h1]:mb-2 [&_h1]:mt-4 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:mt-3 [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-gray-100 [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:border-collapse [&_td]:border [&_td]:border-gray-300 [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-gray-300 [&_th]:bg-gray-50 [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-6"
-    >
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
+    <div className="text-sm leading-relaxed">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {children}
+      </ReactMarkdown>
     </div>
   );
 }

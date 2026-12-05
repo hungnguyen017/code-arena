@@ -1,5 +1,6 @@
 import Editor from "@monaco-editor/react";
 import type { Language } from "@code-arena/shared";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function CodeEditor({
   value,
@@ -15,13 +16,13 @@ export function CodeEditor({
   height?: number | string;
 }) {
   return (
-    <div className="overflow-hidden rounded-md border border-gray-300">
+    <div className="overflow-hidden rounded-md border">
       <Editor
         height={height}
         language={language}
         value={value}
         onChange={(v) => onChange?.(v ?? "")}
-        loading={<p className="p-4 text-sm text-gray-500">Đang tải trình soạn thảo…</p>}
+        loading={<Skeleton className="h-full w-full rounded-none" />}
         options={{ minimap: { enabled: false }, readOnly, fontSize: 14, scrollBeyondLastLine: false, automaticLayout: true }}
       />
     </div>

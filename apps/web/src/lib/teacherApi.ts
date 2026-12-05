@@ -16,8 +16,8 @@ export const GRADING_LABEL = { open: "Đang mở", grading: "Đang chấm", grad
 export function formatDateTime(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString("vi-VN") : "Không hạn";
 }
-export const GRADING_CLASS = {
-  open: "bg-blue-100 text-blue-700",
-  grading: "bg-yellow-100 text-yellow-800",
-  graded: "bg-green-100 text-green-700",
+export const GRADING_VARIANT = {
+  open: "outline",
+  grading: "secondary",
+  graded: "default",
 } as const;
