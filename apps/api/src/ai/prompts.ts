@@ -1,4 +1,4 @@
-import type { GradingContext, GradingPlan, PromptVersion } from "@code-arena/shared";
+import { signatureLine, type GradingContext, type GradingPlan, type PromptVersion } from "@code-arena/shared";
 import v1 from "./prompts/v1.md";
 import v2 from "./prompts/v2.md";
 import v3 from "./prompts/v3.md";
@@ -75,10 +75,22 @@ function renderOutputFormat(ctx: GradingContext): string {
 
 const NO_PLAGIARISM_DATA = "(Phương án này không có dữ liệu kiểm tra đạo văn: đặt plagiarism_flag = false và viva_questions = [].)";
 
+/**
+ * Bài kiểu "viết hàm": sinh viên chỉ viết hàm, không đọc stdin / in stdout — AI không được trừ điểm vì thiếu main/input.
+ */
+function renderSignature(ctx: GradingContext): string {
+  const sig = ctx.assignment.signature;
+  if (!sig) return "";
+  return (
+    `\nSinh viên viết hàm \`${signatureLine(sig, ctx.assignment.language)}\`; hệ thống tự gọi hàm với từng test ` +
+    "và so sánh giá trị trả về (không cần hàm main, không đọc input / in kết quả)."
+  );
+}
+
 export function buildUserMessage(ctx: GradingContext, plan: GradingPlan): string {
   const a = ctx.assignment;
   const parts = [
-    `# Đề bài: ${a.code} — ${a.title}\nNgôn ngữ: ${LANG[a.language]}\n\n${a.statementMd.trim()}`,
+    `# Đề bài: ${a.code} — ${a.title}\nNgôn ngữ: ${LANG[a.language]}${renderSignature(ctx)}\n\n${a.statementMd.trim()}`,
     renderRubric(ctx),
     `# Bài làm của sinh viên (đã đánh số dòng)\n<student_code>\n${numberLines(ctx.submission.sourceCode)}\n</student_code>`,
   ];

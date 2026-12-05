@@ -75,6 +75,8 @@ export const assignments = pgTable("assignments", {
   title: text("title").notNull(),
   statementMd: text("statement_md").notNull(),
   language: languageEnum("language").notNull(),
+  /** FunctionSignature (packages/shared/src/signature.ts). Null = bài cũ kiểu stdin/stdout (không còn hỗ trợ). */
+  signature: jsonb("signature"),
   templateCode: text("template_code"),
   referenceSolution: text("reference_solution"),
   timeLimitMs: integer("time_limit_ms").notNull().default(2000),

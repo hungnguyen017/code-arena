@@ -13,23 +13,17 @@ vector<bool> sieve(int n) {
     return p;
 }
 
-int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-    int q;
-    cin >> q;
-    vector<int> l(q), r(q);
+vector<int> count_primes(const vector<int>& L, const vector<int>& R) {
+    int q = L.size();
     int hi = 1;
-    for (int i = 0; i < q; i++) {
-        cin >> l[i] >> r[i];
-        hi = max(hi, r[i]);
-    }
+    for (int i = 0; i < q; i++) hi = max(hi, R[i]);
     vector<bool> p = sieve(hi);
+    vector<int> out(q);
     for (int i = 0; i < q; i++) {
         int cnt = 0;
-        for (int x = l[i]; x <= r[i]; x++)
+        for (int x = L[i]; x <= R[i]; x++)
             if (p[x]) cnt++;  // đếm trực tiếp trong đoạn
-        cout << cnt << '\n';
+        out[i] = cnt;
     }
-    return 0;
+    return out;
 }

@@ -2,6 +2,7 @@ import { isPlagiarismFlagged, type CodeMetrics, type GradingContext, type Settin
 import { and, asc, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { assignments, codeMetrics, similarityResults, similarityScans, submissions, testCases, testRuns } from "../db/schema";
+import { parseSignature } from "../sandbox/function";
 import { loadRubric, plagiarismRuleFor, toSimilarityResult } from "./queries";
 
 export type SimilaritySource =
@@ -80,6 +81,7 @@ export async function buildGradingContext(
       statementMd: assignment.statementMd,
       language: assignment.language,
       referenceSolution: assignment.referenceSolution,
+      signature: parseSignature(assignment.signature),
     },
     rubric,
     submission: { id: sub.id, sourceCode: sub.sourceCode },

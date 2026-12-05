@@ -1,4 +1,4 @@
-import type { AssignmentDetail, RunResult, SubmissionListItem } from "@code-arena/shared";
+import { formatCall, signatureLine, templateFor, type AssignmentDetail, type RunResult, type SubmissionListItem } from "@code-arena/shared";
 import { CircleAlert, Loader2, Play, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -55,7 +55,7 @@ export function StudentAssignmentPage() {
           if (cancelled) return;
           if (s) return setCode(s.sourceCode);
         }
-        setCode(detail.templateCode ?? "");
+        setCode(detail.templateCode || (detail.signature ? templateFor(detail.signature, detail.language) : ""));
       } catch (e) {
         if (!cancelled) setError(errorMessage(e));
       }
@@ -155,6 +155,13 @@ export function StudentAssignmentPage() {
                 <Badge variant="outline">Bộ nhớ: {a.memoryLimitMb} MB</Badge>
                 {d.past ? <Badge variant="destructive">Đã hết hạn</Badge> : <Badge variant="outline">Hạn nộp: {d.text}</Badge>}
               </div>
+              {a.signature && (
+                <div className="grid gap-1.5">
+                  <h3 className="text-sm font-semibold">Hàm cần viết</h3>
+                  <pre className={mono}>{signatureLine(a.signature, a.language)}</pre>
+                  <p className="text-sm text-muted-foreground">Chỉ cần viết hàm, không cần đọc input hay in kết quả.</p>
+                </div>
+              )}
               <Separator />
               <Markdown>{a.statementMd}</Markdown>
             </CardContent>
@@ -187,15 +194,10 @@ export function StudentAssignmentPage() {
                     Ví dụ {i + 1}
                     {t.note ? ` — ${t.note}` : ""}
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <div className="mb-1 text-xs text-muted-foreground">Input</div>
-                      <pre className={mono}>{t.input}</pre>
-                    </div>
-                    <div>
-                      <div className="mb-1 text-xs text-muted-foreground">Output</div>
-                      <pre className={mono}>{t.expectedOutput}</pre>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <pre className={`${mono} min-w-0 max-w-full`}>{a.signature ? formatCall(a.signature, t.input) : t.input}</pre>
+                    <span className="text-muted-foreground">→</span>
+                    <pre className={mono}>{t.expectedOutput}</pre>
                   </div>
                 </div>
               ))}
@@ -223,7 +225,7 @@ export function StudentAssignmentPage() {
               {result && (
                 <div className="grid gap-2">
                   <h3 className="font-semibold">Kết quả chạy thử</h3>
-                  {result.compileError ? <CompileErrorBox text={result.compileError} /> : <CodeTestTable tests={result.tests} />}
+                  {result.compileError ? <CompileErrorBox text={result.compileError} /> : <CodeTestTable tests={result.tests} signature={a.signature ?? undefined} />}
                 </div>
               )}
             </CardContent>

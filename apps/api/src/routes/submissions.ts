@@ -14,7 +14,7 @@ import { assignments, codeMetrics, submissions, testCases, testRuns, users } fro
 import { gradeViewForViewer } from "../grading/gradeView";
 import { loadRubric } from "../grading/queries";
 import { getSettings } from "../lib/settings";
-import { createSandboxRunner, SandboxError } from "../sandbox";
+import { createSandboxRunner, LEGACY_ASSIGNMENT_MESSAGE, parseSignature, runFunctionTests, SandboxError } from "../sandbox";
 import type { AppEnv } from "../types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -71,7 +71,7 @@ submissionRoutes.post("/assignments/:id/submissions", async (c) => {
   return c.json({ id: sub!.id }, 201);
 });
 
-/** Chạy thử với test mẫu — không lưu gì. */
+/** Chạy thử với test mẫu — không lưu gì. stdout = giá trị hàm trả về (đã chuẩn hoá), stderr = print của SV / lỗi. */
 submissionRoutes.post("/assignments/:id/run", async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
@@ -87,11 +87,15 @@ submissionRoutes.post("/assignments/:id/run", async (c) => {
     .where(and(eq(testCases.assignmentId, id), eq(testCases.isSample, true)))
     .orderBy(asc(testCases.ord));
   if (samples.length === 0) return c.json({ error: "no_sample_tests" }, 400);
+  const signature = parseSignature(assignment.signature);
+  if (!signature) return c.json({ error: "legacy_assignment", message: LEGACY_ASSIGNMENT_MESSAGE }, 400);
 
   try {
     const runner = createSandboxRunner(await getSettings(db, c.env, "sandbox"));
-    const res = await runner.runTests(
+    const res = await runFunctionTests(
+      runner,
       assignment.language,
+      signature,
       parsed.data.sourceCode,
       samples.map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expectedOutput })),
       { timeLimitMs: assignment.timeLimitMs, memoryLimitMb: assignment.memoryLimitMb },

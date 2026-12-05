@@ -1,5 +1,8 @@
 import {
   assignmentInputSchema,
+  normalizeTestCase,
+  templateFor,
+  type FunctionSignature,
   type AssignmentDetail,
   type AssignmentInput,
   type AssignmentSummary,
@@ -11,6 +14,7 @@ import { Hono } from "hono";
 import { requireTeacher, requireUser } from "../auth/session";
 import type { Db } from "../db/client";
 import { assignments, rubricCriteria, submissions, testCases } from "../db/schema";
+import { parseSignature } from "../sandbox/function";
 import type { AppEnv } from "../types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,6 +45,8 @@ async function loadDetail(db: Db, id: string, teacher: boolean): Promise<Assignm
     title: a.title,
     statementMd: a.statementMd,
     language: a.language,
+    // null = bài cũ kiểu stdin/stdout (không còn chấm được) — xem LEGACY_ASSIGNMENT_MESSAGE.
+    signature: parseSignature(a.signature) as FunctionSignature,
     templateCode: a.templateCode,
     referenceSolution: teacher ? a.referenceSolution : null,
     timeLimitMs: a.timeLimitMs,
@@ -128,7 +134,9 @@ assignmentRoutes.get("/", async (c) => {
 assignmentRoutes.post("/", requireTeacher, async (c) => {
   const parsed = assignmentInputSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
-  const input = parsed.data;
+  const norm = normalizeInput(parsed.data);
+  if (!norm.ok) return c.json({ error: "invalid_tests", messages: norm.messages }, 400);
+  const input = norm.input;
   const db = c.var.db;
 
   const [dup] = await db.select({ id: assignments.id }).from(assignments).where(eq(assignments.code, input.code)).limit(1);
@@ -151,13 +159,33 @@ assignmentRoutes.post("/", requireTeacher, async (c) => {
   }
 });
 
+/**
+ * Chuẩn hoá test case về dạng canonical (input = mảng JSON đối số, expected = serializeValue)
+ * để so khớp chuỗi với output của driver. Schema đã validate; lỗi ở đây → 400 kèm thông báo từng test.
+ */
+function normalizeInput(input: AssignmentInput): { ok: true; input: AssignmentInput } | { ok: false; messages: string[] } {
+  const messages: string[] = [];
+  const testCases = input.testCases.map((t, i) => {
+    const r = normalizeTestCase(input.signature, t.input, t.expectedOutput);
+    if (!r.ok) {
+      messages.push(`Test ${i + 1}: ${r.error}`);
+      return t;
+    }
+    return { ...t, input: r.input, expectedOutput: r.expectedOutput };
+  });
+  if (messages.length) return { ok: false, messages };
+  return { ok: true, input: { ...input, testCases } };
+}
+
 function assignmentFields(input: AssignmentInput) {
   return {
     code: input.code,
     title: input.title,
     statementMd: input.statementMd,
     language: input.language,
-    templateCode: input.templateCode,
+    signature: input.signature,
+    // Không nhập code khung → sinh từ chữ ký hàm.
+    templateCode: input.templateCode?.trim() ? input.templateCode : templateFor(input.signature, input.language),
     referenceSolution: input.referenceSolution,
     timeLimitMs: input.timeLimitMs,
     memoryLimitMb: input.memoryLimitMb,
@@ -196,7 +224,9 @@ assignmentRoutes.put("/:id", requireTeacher, async (c) => {
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
   const parsed = assignmentInputSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "validation_error", issues: parsed.error.issues }, 400);
-  const input = parsed.data;
+  const norm = normalizeInput(parsed.data);
+  if (!norm.ok) return c.json({ error: "invalid_tests", messages: norm.messages }, 400);
+  const input = norm.input;
   const db = c.var.db;
 
   const [existing] = await db.select({ id: assignments.id }).from(assignments).where(eq(assignments.id, id)).limit(1);
