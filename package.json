@@ -12,7 +12,8 @@
     "dev:api": "npm -w @code-arena/api run dev",
     "dev:web": "npm -w @code-arena/web run dev",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "build": "npm -w @code-arena/web run build"
+    "build": "npm -w @code-arena/web run build",
+    "test": "npm -w @code-arena/api run test"
   },
   "allowScripts": {
     "esbuild@0.18.20": true,

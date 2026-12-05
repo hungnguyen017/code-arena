@@ -18,7 +18,7 @@
  *   mixed_indentation, naming_convention (Python only), short_identifier, deep_nesting (nesting > 3, once per
  *   function), long_function (> 60 lines).
  *
- * This is a heuristic analysis (not a full parser); see its limits in scripts/metrics-check.ts.
+ * This is a heuristic analysis (not a full parser); see its limits in test/metrics.test.ts.
  */
 import type { CodeMetrics, Language, StyleIssue } from "@code-arena/shared";
 

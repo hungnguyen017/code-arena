@@ -1,21 +1,10 @@
-// AI Harness check (no API key needed): stubs globalThis.fetch with canned LLM responses.
-// Run:
-//   npx esbuild apps/api/scripts/ai-check.ts --bundle --platform=node --format=esm --loader:.md=text \
-//     --outfile=/tmp/ai-check.mjs --log-level=warning && node /tmp/ai-check.mjs
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { GradingContext, GradingOutput } from "@code-arena/shared";
 import { checkGradingOutput, gradeSubmission, type GradeOptions, type GradeResult } from "../src/ai/index";
 import { SYSTEM_PROMPTS } from "../src/ai/prompts";
 
-let pass = 0;
-let fail = 0;
 function ok(name: string, cond: boolean, detail?: unknown) {
-  if (cond) {
-    pass++;
-    console.log(`ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`FAIL ${name}${detail !== undefined ? `\n   ${typeof detail === "string" ? detail : JSON.stringify(detail, null, 1)}` : ""}`);
-  }
+  expect(cond, `${name}${detail !== undefined ? "\n" + (typeof detail === "string" ? detail : JSON.stringify(detail, null, 1)) : ""}`).toBe(true);
 }
 const has = (errs: string[], re: RegExp) => errs.some((e) => re.test(e));
 
@@ -151,9 +140,8 @@ const vivaGood = [
   },
 ];
 
-// ---------------------------------------------------------------- checkGradingOutput
-
-{
+describe("checkGradingOutput", () => {
+  it("validates totals, scores, keys, leaks and viva rules", () => {
   const ctx = makeCtx();
   ok("check: valid output has no errors", checkGradingOutput(ctx, goodOutput()).length === 0, checkGradingOutput(ctx, goodOutput()));
 
@@ -263,7 +251,8 @@ const vivaGood = [
     goodOutput({ plagiarism_flag: true, viva_questions: [vivaGood[0]!, { ...vivaGood[1]!, expected_answer: "Dòng 12 `if (cur > best) best = cur;` cập nhật kết quả tốt nhất." }] }),
   );
   ok("flag: viva expected_answer may quote a code line", e.length === 0, e);
-}
+  });
+});
 
 // ---------------------------------------------------------------- fetch stub
 
@@ -274,7 +263,7 @@ let script: Scripted[] = [];
 let requests: Captured[] = [];
 const realFetch = globalThis.fetch;
 
-globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+const stubFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const headers = Object.fromEntries(new Headers(init?.headers).entries());
   requests.push({ url: String(input), headers, body: JSON.parse(String(init?.body)) });
   const next = script.shift();
@@ -283,6 +272,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const text = next.text ?? JSON.stringify(next.body);
   return new Response(text, { status: next.status ?? 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;
+beforeAll(() => { globalThis.fetch = stubFetch; });
+afterAll(() => { globalThis.fetch = realFetch; });
 
 let tc = 0;
 const completion = (content: string | null, usage = { prompt_tokens: 100, completion_tokens: 20 }, finish = "stop"): Scripted => ({
@@ -325,8 +316,8 @@ async function run(ctx: GradingContext, o: GradeOptions, s: Scripted[]): Promise
   return r;
 }
 
-// ---- Plan C: tool round → wrong total → self-check → corrected
-{
+describe("gradeSubmission", () => {
+it("Plan C: tool round → wrong total → self-check → corrected", async () => {
   const ctx = makeCtx();
   const r = await run(ctx, opts("C"), [toolCalls(ALL_TOOLS), json(goodOutput({ total_score: 9.5 })), json(goodOutput())]);
   ok("C: success after correction", r.error === null && !r.selfCheckFailed && r.output?.total_score === 8.3, r);
@@ -351,25 +342,22 @@ async function run(ctx: GradingContext, o: GradeOptions, s: Scripted[]): Promise
   ok("C: later rounds use tool_choice auto", q2!.body.tool_choice === "auto" && q3!.body.tool_choice === "auto");
   const last = q3!.body.messages.at(-1);
   ok("C: violations sent back as user message", last.role === "user" && last.content.includes("total_score = 9.5") && last.content.includes("TOÀN BỘ object JSON"), last);
-}
+});
 
-// ---- Plan C: never fixed → selfCheckFailed, output kept
-{
+it("Plan C: never fixed → selfCheckFailed, output kept", async () => {
   const bad = goodOutput({ total_score: 7 });
   const r = await run(makeCtx(), opts("C", { maxRetries: 2 }), [toolCalls(ALL_TOOLS), json(bad), json(bad), json(bad)]);
   ok("C: exhausted retries → selfCheckFailed + output kept + error", r.selfCheckFailed && r.output !== null && r.attempts === 3 && /Self-check vẫn sai sau 3 lần/.test(r.error ?? ""), r);
-}
+});
 
-// ---- Plan C: leak (code fence) → regrade
-{
+it("Plan C: leak (code fence) → regrade", async () => {
   const leak = goodOutput();
   leak.feedback_for_student.suggestions = ["```cpp\ncur = max(x, cur + x);\n```"];
   const r = await run(makeCtx(), opts("C"), [toolCalls(ALL_TOOLS), json(leak), json(goodOutput())]);
   ok("C: code-fence leak triggers regrade", r.attempts === 2 && r.error === null && has(r.selfCheckLog[0]!.errors, /khối code/), r.selfCheckLog);
-}
+});
 
-// ---- Plan C: flagged viva rules
-{
+it("Plan C: flagged viva rules", async () => {
   const ctx = flaggedCtx();
   const wrong = goodOutput({ plagiarism_flag: true, viva_questions: [{ ...vivaGood[0]!, target_lines: { from_line: 1, to_line: 3 } }] });
   const right = goodOutput({ plagiarism_flag: true, viva_questions: vivaGood });
@@ -381,63 +369,57 @@ async function run(ctx: GradingContext, o: GradeOptions, s: Scripted[]): Promise
     r.attempts === 2 && r.error === null && has(r.selfCheckLog[0]!.errors, /cần đúng 2 câu hỏi/) && has(r.selfCheckLog[0]!.errors, /1-3 không nằm trong/),
     r.selfCheckLog,
   );
-}
+});
 
-// ---- Plan C: model skips some tools
-{
+it("Plan C: model skips some tools", async () => {
   const r = await run(makeCtx(), opts("C"), [toolCalls(["xem_ket_qua_chay_test"]), json(goodOutput()), toolCalls(["xem_thong_so_code", "lay_bao_cao_tu_nhom_1_1"]), json(goodOutput())]);
   ok("C: missing tool calls are a violation", r.attempts === 2 && r.error === null && has(r.selfCheckLog[0]!.errors, /Chưa gọi tool xem_thong_so_code, lay_bao_cao_tu_nhom_1_1/), r.selfCheckLog);
-}
+});
 
-// ---- Plan C: malformed JSON → regrade
-{
+it("Plan C: malformed JSON → regrade", async () => {
   const r = await run(makeCtx(), opts("C"), [toolCalls(ALL_TOOLS), completion("{ không phải json"), json(goodOutput())]);
   ok("C: malformed JSON counts as violation then recovers", r.attempts === 2 && r.error === null && has(r.selfCheckLog[0]!.errors, /không parse được JSON/), r.selfCheckLog);
-}
+});
 
-// ---- Plan C: tool-round cap → tool_choice none
-{
+it("Plan C: tool-round cap → tool_choice none", async () => {
   const r = await run(makeCtx(), opts("C", { maxToolRounds: 2 }), [toolCalls(ALL_TOOLS), toolCalls(ALL_TOOLS), json(goodOutput())]);
   ok("C: tool round cap forces tool_choice none", requests[2]!.body.tool_choice === "none" && r.error === null, { r, tc: requests.map((q) => q.body.tool_choice) });
-}
+});
 
-// ---- Plan A
-{
+it("Plan A: single call, no tools, plagiarism rules off", async () => {
   const r = await run(makeCtx(), opts("A"), [json(goodOutput({ plagiarism_flag: true }))]);
   const q = requests[0]!.body;
   ok("A: single call, no tools, v1 prompt", requests.length === 1 && !("tools" in q) && q.messages[0].content === SYSTEM_PROMPTS.v1 && q.messages.length === 2);
   ok("A: no test/metrics data in prompt", !q.messages[1].content.includes("Số test đạt") && !q.messages[1].content.includes("Thông số code"));
   ok("A: plagiarism rules not enforced (no 1.1 data)", r.error === null && !r.selfCheckFailed && r.attempts === 1 && r.selfCheckLog[0]!.errors.length === 0, r);
-}
-{
+});
+it("Plan A: violation recorded without regrade", async () => {
   const r = await run(makeCtx(), opts("A"), [json(goodOutput({ total_score: 10 }))]);
   ok("A: violation recorded but no regrade", requests.length === 1 && r.attempts === 1 && r.selfCheckFailed && r.output !== null && has(r.selfCheckLog[0]!.errors, /total_score = 10/), r);
-}
-{
+});
+it("Plan A: non-JSON text gives null output + error", async () => {
   const r = await run(makeCtx(), opts("A"), [completion("Điểm: 8/10, bài khá tốt")]);
   ok("A: malformed JSON → output null + error", r.output === null && /Output AI không hợp lệ/.test(r.error ?? "") && r.attempts === 1, r);
-}
-{
+});
+it("Plan A: schema-invalid JSON gives error", async () => {
   const r = await run(makeCtx(), opts("A"), [completion(JSON.stringify({ criteria: [], total: 5 }))]);
   ok("A: schema-invalid JSON → error", r.output === null && /sai schema/.test(r.error ?? ""), r.error);
-}
-{
+});
+it("Plan A: tolerates json fence wrapper", async () => {
   const r = await run(makeCtx(), opts("A"), [completion("```json\n" + JSON.stringify(goodOutput()) + "\n```")]);
   ok("A: tolerates ```json wrapper around the whole response", r.error === null && r.output !== null, r.error);
-}
+});
 
-// ---- Plan B
-{
+it("Plan B: single call with leak recorded", async () => {
   const leak = goodOutput();
   leak.feedback_for_student.suggestions = ["```cpp\nint main(){}\n```"];
   const r = await run(makeCtx(), opts("B"), [json(leak)]);
   const q = requests[0]!.body;
   ok("B: single call with v2 prompt, tests and metrics inline", requests.length === 1 && !("tools" in q) && q.messages[0].content === SYSTEM_PROMPTS.v2 && q.messages[1].content.includes("Số test đạt: 8/10") && q.messages[1].content.includes("Độ sâu lồng nhau tối đa: 3"));
   ok("B: leak recorded, selfCheckFailed, no regrade", r.attempts === 1 && r.selfCheckFailed && has(r.selfCheckLog[0]!.errors, /khối code/), r);
-}
+});
 
-// ---- Transport
-{
+it("transport: temperature 400 retried without it", async () => {
   const r = await run(makeCtx(), opts("C"), [
     { status: 400, body: { error: { message: "Unsupported value: 'temperature' does not support 0.2 with this model." } } },
     toolCalls(ALL_TOOLS),
@@ -445,36 +427,34 @@ async function run(ctx: GradingContext, o: GradeOptions, s: Scripted[]): Promise
   ]);
   ok("transport: temperature 400 → retried without it", r.error === null && "temperature" in requests[0]!.body && !("temperature" in requests[1]!.body), requests.map((q) => q.body.temperature));
   ok("transport: temperature dropped for rest of the call", !("temperature" in requests[2]!.body));
-}
-{
+});
+it("transport: 429/503 retried", async () => {
   const r = await run(makeCtx(), opts("A"), [{ status: 429, body: { error: "rate" } }, { status: 503, text: "busy" }, json(goodOutput())]);
   ok("transport: 429/503 retried with backoff", r.error === null && requests.length === 3, r);
-}
-{
+});
+it("transport: persistent 5xx", async () => {
   const r = await run(makeCtx(), opts("A"), [{ status: 500, text: "x" }, { status: 500, text: "x" }, { status: 500, text: "boom" }]);
   ok("transport: persistent 5xx → error, no throw", r.output === null && /LLM HTTP 500: boom/.test(r.error ?? "") && requests.length === 3, r.error);
-}
-{
+});
+it("transport: 401 not retried", async () => {
   const r = await run(makeCtx(), opts("A"), [{ status: 401, text: "invalid api key" }]);
   ok("transport: 401 not retried", requests.length === 1 && /HTTP 401/.test(r.error ?? ""), r.error);
-}
-{
+});
+it("transport: network error", async () => {
   const r = await run(makeCtx(), opts("A"), [{ throws: "ECONNREFUSED" }, { throws: "ECONNREFUSED" }, { throws: "ECONNREFUSED" }]);
   ok("transport: network error → error string", /Lỗi mạng.*ECONNREFUSED/.test(r.error ?? "") && r.latencyMs >= 0, r.error);
-}
-{
+});
+it("transport: json_schema fallback", async () => {
   const r = await run(makeCtx(), opts("A"), [{ status: 400, text: "response_format json_schema is not supported" }, json(goodOutput())]);
   ok("transport: json_schema unsupported → json_object fallback", r.error === null && requests[1]!.body.response_format.type === "json_object");
-}
-{
+});
+it("transport: finish_reason length", async () => {
   const r = await run(makeCtx(), opts("A"), [completion('{"criteria": [', undefined, "length")]);
   ok("transport: finish_reason length → error", /bị cắt/.test(r.error ?? ""), r.error);
-}
-{
+});
+it("guard: empty rubric", async () => {
   const r = await run(makeCtx({ rubric: [] }), opts("A"), []);
   ok("guard: empty rubric → error without calling LLM", requests.length === 0 && /Rubric trống/.test(r.error ?? ""), r.error);
-}
+});
 
-globalThis.fetch = realFetch;
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+});

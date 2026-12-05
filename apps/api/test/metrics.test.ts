@@ -1,31 +1,24 @@
-// Quick check of computeMetrics (no test framework needed). Run with esbuild + node.
+import { describe, expect, it } from "vitest";
 import { computeMetrics } from "../src/metrics/index";
 import type { CodeMetrics, Language } from "@code-arena/shared";
-
-let pass = 0;
-let fail = 0;
 
 type Expect = Partial<Omit<CodeMetrics, "styleIssues">> & { rules?: string[]; noRules?: string[] };
 
 function check(name: string, lang: Language, src: string, exp: Expect) {
-  const m = computeMetrics(lang, src);
-  const errs: string[] = [];
-  for (const k of ["loc", "sloc", "commentLines", "maxNestingDepth", "functionCount", "longestFunctionLines"] as const) {
-    if (exp[k] !== undefined && m[k] !== exp[k]) errs.push(`${k}: expected ${exp[k]}, got ${m[k]}`);
-  }
-  const rules = m.styleIssues.map((s) => s.rule);
-  for (const r of exp.rules ?? []) if (!rules.includes(r)) errs.push(`missing rule ${r} (have ${rules.join(",")})`);
-  for (const r of exp.noRules ?? []) if (rules.includes(r)) errs.push(`unexpected rule ${r}: ${JSON.stringify(m.styleIssues.filter((s) => s.rule === r))}`);
-  if (errs.length) {
-    fail++;
-    console.log(`FAIL ${name}\n   ${errs.join("\n   ")}\n   got ${JSON.stringify(m)}`);
-  } else {
-    pass++;
-    console.log(`ok   ${name}`);
-  }
+  it(name, () => {
+    const m = computeMetrics(lang, src);
+    const errs: string[] = [];
+    for (const k of ["loc", "sloc", "commentLines", "maxNestingDepth", "functionCount", "longestFunctionLines"] as const) {
+      if (exp[k] !== undefined && m[k] !== exp[k]) errs.push(`${k}: expected ${exp[k]}, got ${m[k]}`);
+    }
+    const rules = m.styleIssues.map((s) => s.rule);
+    for (const r of exp.rules ?? []) if (!rules.includes(r)) errs.push(`missing rule ${r} (have ${rules.join(",")})`);
+    for (const r of exp.noRules ?? []) if (rules.includes(r)) errs.push(`unexpected rule ${r}: ${JSON.stringify(m.styleIssues.filter((s) => s.rule === r))}`);
+    expect(errs, `${errs.join("\n")}\ngot ${JSON.stringify(m)}`).toEqual([]);
+  });
 }
 
-// ---------------------------------------------------------------- Python
+describe("python", () => {
 check("py empty", "python", "", { loc: 0, sloc: 0, commentLines: 0, maxNestingDepth: 0, functionCount: 0, longestFunctionLines: 0 });
 
 check(
@@ -174,7 +167,9 @@ finally:
   { maxNestingDepth: 3 },
 );
 
-// ---------------------------------------------------------------- C++
+});
+
+describe("cpp", () => {
 check("cpp empty", "cpp", "", { loc: 0, sloc: 0, commentLines: 0, functionCount: 0 });
 
 check(
@@ -327,7 +322,9 @@ int main() {
 
 check("cpp digit separators", "cpp", "int main() { long x = 1'000'000; char c = 'a'; return 0; }\n", { functionCount: 1, sloc: 1 });
 
-// ---------------------------------------------------------------- timing
+});
+
+describe("performance", () => {
 const pyBig = Array.from({ length: 50 }, (_, i) =>
   `def func_${i}(a, b):\n    """doc"""\n    total = 0  # sum\n    for x in range(a):\n        if x % 2 == 0:\n            total += x\n        else:\n            total -= b\n    s = "text # {"\n    return total\n`,
 ).join("\n");
@@ -336,18 +333,14 @@ const cppBig = Array.from({ length: 40 }, (_, i) =>
 ).join("\n");
 
 for (const [name, lang, src] of [["py", "python", pyBig], ["cpp", "cpp", cppBig]] as const) {
-  for (let i = 0; i < 50; i++) computeMetrics(lang, src); // warm-up
-  const N = 300;
-  const t0 = performance.now();
-  for (let i = 0; i < N; i++) computeMetrics(lang, src);
-  const avg = (performance.now() - t0) / N;
-  const lines = src.split("\n").length;
-  const m = computeMetrics(lang, src);
-  const ok = avg < 2 && m.functionCount > 0;
-  if (ok) pass++;
-  else fail++;
-  console.log(`${ok ? "ok  " : "FAIL"} timing ${name}: ${lines} lines, avg ${avg.toFixed(3)} ms (fn=${m.functionCount})`);
+  it(`timing ${name}: average under 2 ms`, () => {
+    for (let i = 0; i < 50; i++) computeMetrics(lang, src); // warm-up
+    const N = 300;
+    const t0 = performance.now();
+    for (let i = 0; i < N; i++) computeMetrics(lang, src);
+    const avg = (performance.now() - t0) / N;
+    expect(computeMetrics(lang, src).functionCount).toBeGreaterThan(0);
+    expect(avg).toBeLessThan(2);
+  });
 }
-
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail > 0) throw new Error("metrics-check failed");
+});

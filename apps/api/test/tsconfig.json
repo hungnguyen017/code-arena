@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node", "../worker-configuration.d.ts"], "noEmit": true },
+  "include": ["./**/*.ts", "../vitest.config.ts", "../worker-configuration.d.ts"]
+}

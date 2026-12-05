@@ -1,17 +1,9 @@
-/**
- * Checks the "write a function" grading driver by running it for REAL with python3 / clang++ (or g++) on this machine.
- * Compares the driver stdout with serializeValue from the shared package.
- *
- *   npx esbuild apps/api/scripts/driver-check.ts --bundle --platform=node --format=esm \
- *     --outfile=/tmp/driver-check.mjs --log-level=warning && node /tmp/driver-check.mjs
- *
- * Environment variables: CXX (default clang++ if available, otherwise g++), PYTHON (default python3).
- */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describe, expect, it } from "vitest";
 import {
   normalizeTestCase,
   serializeValue,
@@ -34,13 +26,11 @@ writeFileSync(
     .join("\n"),
 );
 
-let fail = 0;
-let pass = 0;
-const ok = (cond: boolean, name: string, extra?: unknown) => {
-  if (cond) pass++;
-  else fail++;
-  if (!cond || process.env.VERBOSE) console.log(`${cond ? "PASS" : "FAIL"} ${name}${cond ? "" : "\n     " + JSON.stringify(extra)}`);
+const available = {
+  python: spawnSync(PY, ["--version"]).status === 0,
+  cpp: spawnSync(CXX, ["--version"]).status === 0,
 };
+const SLOW = 120_000;
 
 // ---------- Sandbox simulation (run-tests, "trim" checker) ----------
 const compiled = new Map<string, { bin?: string; error?: string }>();
@@ -107,20 +97,15 @@ function tc(s: FunctionSignature, args: unknown[], expected: unknown) {
 }
 
 function expectAC(name: string, language: Language, s: FunctionSignature, src: string, tests: { input: string; expected: string }[]) {
-  const r = judge(language, s, src, tests);
-  r.tests.forEach((t, i) =>
-    ok(t.verdict === "AC", `[${language}] ${name} #${i + 1}`, {
-      verdict: t.verdict,
-      input: tests[i]!.input,
-      expected: tests[i]!.expected,
-      stdout: t.stdout,
-      stderr: t.stderr.slice(0, 800),
-      compileError: r.compileError?.slice(0, 1500),
-    }),
-  );
-  return r;
+  it.skipIf(!available[language])(`[${language}] ${name}`, () => {
+    const r = judge(language, s, src, tests);
+    r.tests.forEach((t, i) =>
+      expect(t.verdict, JSON.stringify({ case: i + 1, input: tests[i]!.input, expected: tests[i]!.expected, stdout: t.stdout, stderr: t.stderr.slice(0, 800), compileError: r.compileError?.slice(0, 1500) })).toBe("AC"),
+    );
+  }, SLOW);
 }
 
+describe("function driver (real python3 / C++ toolchain)", () => {
 // ---------- 1. Every ValueType as parameter and return type (echo) ----------
 const SAMPLES: Record<ValueType, unknown[]> = {
   int: [0, -5, 2147483647, -2147483648],
@@ -235,15 +220,14 @@ for (const lang of ["python", "cpp"] as const) {
 
 // ---------- 6. Errors: missing function, wrong parameter count, main, wrong type, runtime, syntax ----------
 function expectVerdict(name: string, language: Language, s: FunctionSignature, src: string, tests: { input: string; expected: string }[], verdict: Verdict, re?: RegExp) {
-  const r = judge(language, s, src, tests);
-  const t = r.tests[0]!;
-  const text = verdict === "CE" ? (r.compileError ?? "") : t.stderr;
-  ok(r.tests.every((x) => x.verdict === verdict) && (!re || re.test(text)) && !text.includes("__CODE_ARENA_CE__"), `[${language}] ${name} → ${verdict}`, {
-    verdicts: r.tests.map((x) => x.verdict),
-    text: text.slice(0, 1200),
-    stdout: t.stdout,
-  });
-  if (process.env.VERBOSE) console.log(`     ${text.split("\n").slice(0, 8).join("\n     ")}`);
+  it.skipIf(!available[language])(`[${language}] ${name} → ${verdict}`, () => {
+    const r = judge(language, s, src, tests);
+    const t = r.tests[0]!;
+    const text = verdict === "CE" ? (r.compileError ?? "") : t.stderr;
+    expect(r.tests.map((x) => x.verdict), text.slice(0, 1200)).toEqual(r.tests.map(() => verdict));
+    if (re) expect(text).toMatch(re);
+    expect(text).not.toContain("__CODE_ARENA_CE__");
+  }, SLOW);
 }
 
 expectVerdict("missing function", "python", SUM, "def tong(a, b):\n    return a + b\n", SUM_TESTS, "CE", /Không tìm thấy hàm `solve` — hãy giữ đúng tên hàm trong code khung/);
@@ -266,6 +250,4 @@ expectVerdict("wrong param count", "cpp", SUM, "long long solve(long long a) { r
 expectVerdict("student compile error line 3", "cpp", SUM, "#include <bits/stdc++.h>\nlong long solve(long long a, long long b) {\n    return a + b\n}\n", SUM_TESTS, "CE", /:3:\d+: error/);
 expectVerdict("runtime error (abort)", "cpp", SUM, "#include <cstdlib>\nlong long solve(long long a, long long b) { std::abort(); }\n", SUM_TESTS, "RE");
 expectVerdict("wrong answer", "cpp", SUM, "long long solve(long long a, long long b) { return a - b; }\n", SUM_TESTS.slice(0, 1), "WA");
-
-console.log(`\n${pass} passed, ${fail} failed (python: ${PY}, c++: ${CXX})`);
-process.exit(fail ? 1 : 0);
+});
