@@ -1,4 +1,4 @@
-import { formatCall, signatureLine, templateFor, type AssignmentDetail, type RunResult, type SubmissionListItem } from "@code-arena/shared";
+import { formatInput, templateFor, type AssignmentDetail, type Language, type RunResult, type SubmissionListItem } from "@code-arena/shared";
 import { CircleAlert, Loader2, Play, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -16,46 +16,52 @@ import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { LanguageBadges } from "@/components/LanguageBadges";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, errorMessage } from "@/lib/api";
-import { formatDeadline, getAssignment, getSubmission, listSubmissions, runSamples, submitCode } from "@/lib/studentApi";
-
-const mono = "overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-xs";
+import { LANGUAGE_LABEL } from "@/lib/teacherApi";
+import { formatDeadline, getAssignment, listSubmissions, runSamples, submitCode } from "@/lib/studentApi";
 
 export function StudentAssignmentPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const [a, setA] = useState<AssignmentDetail | null>(null);
   const [history, setHistory] = useState<SubmissionListItem[]>([]);
+  const [language, setLanguage] = useState<Language | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunResult | null>(null);
   const [busy, setBusy] = useState<"run" | "submit" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
-  const draftKey = `code-arena:draft:${id}`;
+  const draftKey = (lang: string) => `code-arena:draft:${id}:${lang}`;
+  const LAST_KEY = `code-arena:lang:${id}`;
+
+  /** Code ban đầu cho một ngôn ngữ: bản nháp của ngôn ngữ đó, nếu chưa có thì code khung. */
+  function initialCode(detail: AssignmentDetail, lang: Language): string {
+    const draft = localStorage.getItem(draftKey(lang));
+    if (draft !== null) return draft;
+    return detail.signature ? templateFor(detail.signature, lang) : "";
+  }
 
   useEffect(() => {
     let cancelled = false;
     setA(null);
     setCode(null);
+    setLanguage(null);
     setResult(null);
     (async () => {
       try {
         const [detail, subs] = await Promise.all([getAssignment(id), listSubmissions(id).catch(() => [])]);
         if (cancelled) return;
+        const saved = localStorage.getItem(LAST_KEY) as Language | null;
+        const lang = saved && detail.languages.includes(saved) ? saved : detail.languages[0]!;
         setA(detail);
         setHistory(subs);
-        const draft = localStorage.getItem(draftKey);
-        if (draft !== null) return setCode(draft);
-        if (subs[0]) {
-          const s = await getSubmission(subs[0].id).catch(() => null);
-          if (cancelled) return;
-          if (s) return setCode(s.sourceCode);
-        }
-        setCode(detail.templateCode || (detail.signature ? templateFor(detail.signature, detail.language) : ""));
+        setLanguage(lang);
+        setCode(initialCode(detail, lang));
       } catch (e) {
         if (!cancelled) setError(errorMessage(e));
       }
@@ -63,16 +69,31 @@ export function StudentAssignmentPage() {
     return () => {
       cancelled = true;
     };
-  }, [id, draftKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   const onChange = useCallback(
     (v: string) => {
       setCode(v);
+      if (!language) return;
+      const key = draftKey(language);
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => localStorage.setItem(draftKey, v), 500);
+      timer.current = window.setTimeout(() => localStorage.setItem(key, v), 500);
     },
-    [draftKey],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, language],
   );
+
+  function switchLanguage(next: Language) {
+    if (!a || !language || next === language) return;
+    window.clearTimeout(timer.current);
+    // Lưu bản nháp của ngôn ngữ hiện tại (kể cả khi chưa sửa thì giữ nguyên code khung).
+    localStorage.setItem(draftKey(language), code ?? "");
+    localStorage.setItem(LAST_KEY, next);
+    setLanguage(next);
+    setCode(initialCode(a, next));
+    setResult(null);
+  }
 
   if (error)
     return (
@@ -81,7 +102,7 @@ export function StudentAssignmentPage() {
         <AlertDescription>{error}</AlertDescription>
       </Alert>
     );
-  if (!a || code === null)
+  if (!a || code === null || !language)
     return (
       <div className="grid gap-4">
         <Skeleton className="h-5 w-48" />
@@ -97,10 +118,10 @@ export function StudentAssignmentPage() {
   const samples = a.testCases.filter((t) => t.isSample);
 
   async function run() {
-    if (!a || !code?.trim()) return void toast.error("Chưa có code để chạy.");
+    if (!a || !language || !code?.trim()) return void toast.error("Chưa có code để chạy.");
     setBusy("run");
     try {
-      setResult(await runSamples(a.id, code));
+      setResult(await runSamples(a.id, language, code));
     } catch (e) {
       if (e instanceof ApiError && (e.body as { error?: string } | null)?.error === "no_sample_tests")
         toast.error("Bài này chưa có test mẫu để chạy thử.");
@@ -113,12 +134,12 @@ export function StudentAssignmentPage() {
   }
 
   async function submit() {
-    if (!a || !code?.trim()) return void toast.error("Chưa có code để nộp.");
+    if (!a || !language || !code?.trim()) return void toast.error("Chưa có code để nộp.");
     setBusy("submit");
     try {
-      const { id: sid } = await submitCode(a.id, code);
+      const { id: sid } = await submitCode(a.id, language, code);
       window.clearTimeout(timer.current);
-      localStorage.setItem(draftKey, code);
+      localStorage.setItem(draftKey(language), code);
       navigate(`/submissions/${sid}`);
     } catch (e) {
       if (e instanceof ApiError && (e.body as { error?: string } | null)?.error === "deadline_passed")
@@ -150,20 +171,30 @@ export function StudentAssignmentPage() {
           <Card>
             <CardContent className="grid gap-4">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary">{a.language === "cpp" ? "C++" : "Python"}</Badge>
+                <LanguageBadges languages={a.languages} />
                 <Badge variant="outline">Thời gian: {a.timeLimitMs} ms</Badge>
                 <Badge variant="outline">Bộ nhớ: {a.memoryLimitMb} MB</Badge>
                 {d.past ? <Badge variant="destructive">Đã hết hạn</Badge> : <Badge variant="outline">Hạn nộp: {d.text}</Badge>}
               </div>
-              {a.signature && (
-                <div className="grid gap-1.5">
-                  <h3 className="text-sm font-semibold">Hàm cần viết</h3>
-                  <pre className={mono}>{signatureLine(a.signature, a.language)}</pre>
-                  <p className="text-sm text-muted-foreground">Chỉ cần viết hàm, không cần đọc input hay in kết quả.</p>
+              <Markdown>{a.statementMd}</Markdown>
+              {(samples.length > 0 || a.hiddenTestCount > 0) && (
+                <div className="grid gap-3">
+                  <h3 className="text-sm font-semibold">Ví dụ</h3>
+                  {samples.map((t, i) => (
+                    <div key={t.id} className="grid gap-1.5">
+                      <div className="text-sm font-medium">
+                        Ví dụ {i + 1}
+                        {t.note ? <span className="font-normal text-muted-foreground"> — {t.note}</span> : null}
+                      </div>
+                      <div className="grid gap-1 rounded-md bg-muted p-3 font-mono text-xs">
+                        <div className="whitespace-pre-wrap break-all"><b>Input:</b>  {a.signature ? formatInput(a.signature, t.input) : t.input}</div>
+                        <div className="whitespace-pre-wrap break-all"><b>Output:</b> {t.expectedOutput}</div>
+                      </div>
+                    </div>
+                  ))}
+                  {a.hiddenTestCount > 0 && <p className="text-sm text-muted-foreground">+ {a.hiddenTestCount} test ẩn</p>}
                 </div>
               )}
-              <Separator />
-              <Markdown>{a.statementMd}</Markdown>
             </CardContent>
           </Card>
           {a.rubric.length > 0 && (
@@ -184,33 +215,22 @@ export function StudentAssignmentPage() {
               </CardContent>
             </Card>
           )}
-          <Card>
-            <CardHeader><CardTitle>Test mẫu</CardTitle></CardHeader>
-            <CardContent className="grid gap-3">
-              {samples.length === 0 && <p className="text-sm text-muted-foreground">Không có test mẫu.</p>}
-              {samples.map((t, i) => (
-                <div key={t.id}>
-                  <div className="mb-1 text-xs font-medium text-muted-foreground">
-                    Ví dụ {i + 1}
-                    {t.note ? ` — ${t.note}` : ""}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <pre className={`${mono} min-w-0 max-w-full`}>{a.signature ? formatCall(a.signature, t.input) : t.input}</pre>
-                    <span className="text-muted-foreground">→</span>
-                    <pre className={mono}>{t.expectedOutput}</pre>
-                  </div>
-                </div>
-              ))}
-              {a.hiddenTestCount > 0 && <p className="text-sm text-muted-foreground">+ {a.hiddenTestCount} test ẩn</p>}
-            </CardContent>
-          </Card>
         </div>
 
         <div className="grid gap-4">
           <Card>
             <CardHeader><CardTitle>Bài làm</CardTitle></CardHeader>
             <CardContent className="grid gap-3">
-              <CodeEditor value={code} onChange={onChange} language={a.language} />
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-muted-foreground">Ngôn ngữ</span>
+                <Select value={language} onValueChange={(v) => switchLanguage(v as Language)}>
+                  <SelectTrigger className="w-32" aria-label="Ngôn ngữ"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {a.languages.map((l) => <SelectItem key={l} value={l}>{l === "cpp" ? "C++" : "Python"}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <CodeEditor value={code} onChange={onChange} language={language} />
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" disabled={busy !== null} onClick={run}>
                   {busy === "run" ? <Loader2 className="animate-spin" /> : <Play />}
@@ -240,6 +260,7 @@ export function StudentAssignmentPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Thời gian nộp</TableHead>
+                      <TableHead>Ngôn ngữ</TableHead>
                       <TableHead>Đạt</TableHead>
                       <TableHead className="text-right">Kết quả</TableHead>
                     </TableRow>
@@ -252,6 +273,7 @@ export function StudentAssignmentPage() {
                             {new Date(s.createdAt).toLocaleString("vi-VN")}
                           </Link>
                         </TableCell>
+                        <TableCell className="text-muted-foreground">{LANGUAGE_LABEL[s.language]}</TableCell>
                         <TableCell className="text-muted-foreground">{s.passed}/{s.total}</TableCell>
                         <TableCell className="text-right">
                           <SubmissionStatusBadge status={s.status} verdict={s.verdict} />

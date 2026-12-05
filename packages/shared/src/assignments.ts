@@ -45,10 +45,10 @@ export const assignmentInputSchema = z
     code: z.string().min(1).max(20),
     title: z.string().min(1).max(200),
     statementMd: z.string().min(1),
-    language: languageSchema,
+    /** Ngôn ngữ sinh viên được chọn khi làm bài (mặc định cả hai). */
+    languages: z.array(languageSchema).min(1).refine((l) => new Set(l).size === l.length, "trùng ngôn ngữ"),
     /** Chữ ký hàm sinh viên phải viết; hệ thống tự gọi hàm với từng test. */
     signature: functionSignatureSchema,
-    templateCode: z.string().nullable(),
     referenceSolution: z.string().nullable(),
     timeLimitMs: z.int().min(100).max(30_000),
     memoryLimitMb: z.int().min(16).max(512),
@@ -73,11 +73,11 @@ export const assignmentInputSchema = z
   });
 export type AssignmentInput = z.infer<typeof assignmentInputSchema>;
 
-export const submitInputSchema = z.object({ sourceCode: z.string().min(1).max(100_000) });
+export const submitInputSchema = z.object({ language: languageSchema, sourceCode: z.string().min(1).max(100_000) });
 export type SubmitInput = z.infer<typeof submitInputSchema>;
 
 /** "Chạy thử": chạy với test mẫu, không lưu. */
-export const runInputSchema = z.object({ sourceCode: z.string().min(1).max(100_000) });
+export const runInputSchema = z.object({ language: languageSchema, sourceCode: z.string().min(1).max(100_000) });
 export type RunInput = z.infer<typeof runInputSchema>;
 
 // ---------- Response ----------
@@ -106,7 +106,7 @@ export type AssignmentSummary = {
   id: string;
   code: string;
   title: string;
-  language: Language;
+  languages: Language[];
   deadlineAt: string | null;
   gradingStatus: GradingStatus;
   testCaseCount: number;
@@ -123,11 +123,11 @@ export type AssignmentDetail = {
   id: string;
   code: string;
   title: string;
+  /** Chỉ mô tả bài toán + ràng buộc; không chứa code (ví dụ hiển thị từ test mẫu). */
   statementMd: string;
-  language: Language;
-  /** null = bài cũ kiểu stdin/stdout (không còn chấm được). */
+  languages: Language[];
+  /** null = bài cũ kiểu stdin/stdout (không còn chấm được). Code khung = templateFor(signature, language). */
   signature: FunctionSignature | null;
-  templateCode: string | null;
   referenceSolution: string | null;
   timeLimitMs: number;
   memoryLimitMb: number;
@@ -191,6 +191,7 @@ export type SubmissionDetail = {
 export type SubmissionListItem = {
   id: string;
   student: { id: string; name: string; email: string };
+  language: Language;
   status: SubmissionStatus;
   verdict: Verdict | null;
   passed: number;

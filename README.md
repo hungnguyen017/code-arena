@@ -54,6 +54,11 @@ gọi hàm với từng test và so sánh giá trị trả về — không viế
 chuyển sang stderr). Test case: input = mảng JSON đối số (`[1, 2]`, `[[2,7,11,15], 9]`), output = giá trị JSON trả về
 (`3`, `[0,1]`, `"abc"`, `true`); double so ở 6 chữ số thập phân. Chi tiết: [docs/design.md §3.1a](docs/design.md).
 
+- **Ngôn ngữ**: mỗi bài tập cho phép một tập ngôn ngữ (`languages`, vd C++ và Python); SV chọn ngôn ngữ trong editor, code khung
+  sinh tự động từ chữ ký (`templateFor(signature, language)`), mỗi bài nộp lưu ngôn ngữ riêng.
+- **Đề bài** chỉ mô tả bài toán + ràng buộc, không chứa code / chữ ký; ví dụ hiển thị từ test mẫu kiểu LeetCode
+  (`Input: a = 1, b = 2`, `Output: 3`).
+
 - Sandbox: onlinecompiler.io (`apps/api/src/sandbox`), driver ở `apps/api/src/sandbox/driver.ts`.
 - Kiểm thử driver local (cần `python3` và `clang++`/`g++`):
   ```bash
@@ -64,7 +69,8 @@ chuyển sang stderr). Test case: input = mảng JSON đối số (`[1, 2]`, `[[
 ## Chấm điểm AI
 
 Giảng viên bấm **Chấm bài** (hoặc cron tự chạy khi hết hạn nộp) → workflow `grade-assignment`:
-gửi bài mới nhất của mỗi SV sang Nhóm 1.1 quét tương đồng → AI chấm từng bài theo rubric → bảng điểm.
+gửi bài mới nhất của mỗi SV sang Nhóm 1.1 quét tương đồng (mỗi ngôn ngữ một scan — bài C++ chỉ so với bài C++)
+→ AI chấm từng bài theo rubric → bảng điểm.
 Bài bị gắn cờ nghi chép hoặc self-check thất bại sẽ **chờ GV duyệt** trước khi SV thấy điểm.
 
 - **Nhóm 1.1**: Settings → *Kết nối Nhóm 1.1* → bật *Dùng Mock 1.1* để dùng bản giả lập có sẵn

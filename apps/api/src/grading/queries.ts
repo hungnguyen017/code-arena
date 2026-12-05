@@ -49,14 +49,39 @@ export async function loadRubric(db: Db, assignmentId: string) {
     .orderBy(asc(rubricCriteria.ord));
 }
 
-export async function latestScan(db: Db, assignmentId: string) {
-  const [scan] = await db
-    .select()
+/**
+ * Các scan của lần quét gần nhất (một scan / ngôn ngữ, chung batch_id). Rỗng nếu chưa quét.
+ */
+export async function latestScanBatch(db: Db, assignmentId: string) {
+  const [last] = await db
+    .select({ batchId: similarityScans.batchId })
     .from(similarityScans)
     .where(eq(similarityScans.assignmentId, assignmentId))
     .orderBy(desc(similarityScans.requestedAt), desc(similarityScans.id))
     .limit(1);
-  return scan ?? null;
+  if (!last) return [];
+  return db
+    .select()
+    .from(similarityScans)
+    .where(and(eq(similarityScans.assignmentId, assignmentId), eq(similarityScans.batchId, last.batchId)))
+    .orderBy(asc(similarityScans.language));
+}
+
+const SCAN_STATUS_RANK: Record<string, number> = { failed: 4, timeout: 3, processing: 2, done: 1 };
+
+/**
+ * Tóm tắt nhiều scan (một lần quét, nhiều ngôn ngữ) thành một trạng thái:
+ * status = tệ nhất (failed > timeout > processing > done), requestedAt = sớm nhất,
+ * completedAt = muộn nhất (null nếu còn scan chưa xong).
+ */
+export function summarizeScans(scans: { status: string; requestedAt: Date; completedAt: Date | null }[]) {
+  if (scans.length === 0) return null;
+  const status = scans.reduce((w, s) => ((SCAN_STATUS_RANK[s.status] ?? 5) > (SCAN_STATUS_RANK[w] ?? 5) ? s.status : w), scans[0]!.status);
+  const requestedAt = new Date(Math.min(...scans.map((s) => s.requestedAt.getTime())));
+  const completedAt = scans.every((s) => s.completedAt)
+    ? new Date(Math.max(...scans.map((s) => s.completedAt!.getTime())))
+    : null;
+  return { status, requestedAt: requestedAt.toISOString(), completedAt: completedAt?.toISOString() ?? null };
 }
 
 export type PlagiarismRule = Pick<SettingsValues["plagiarism"], "riskLevels" | "minSimilarity">;
@@ -92,12 +117,12 @@ export function toSimilarityResult(r: SimilarityRow, studentId: string): Similar
   };
 }
 
-/** Kết quả trùng lặp của các bài nộp trong một lần quét (map theo submission id). */
-export async function similarityByScan(db: Db, scanId: string, submissionIds: string[]) {
-  if (submissionIds.length === 0) return new Map<string, SimilarityRow>();
+/** Kết quả trùng lặp của các bài nộp trong các scan cho trước (vd một lần quét, mỗi ngôn ngữ một scan; map theo submission id). */
+export async function similarityByScans(db: Db, scanIds: string[], submissionIds: string[]) {
+  if (submissionIds.length === 0 || scanIds.length === 0) return new Map<string, SimilarityRow>();
   const rows = await db
     .select()
     .from(similarityResults)
-    .where(and(eq(similarityResults.scanId, scanId), inArray(similarityResults.submissionId, submissionIds)));
+    .where(and(inArray(similarityResults.scanId, scanIds), inArray(similarityResults.submissionId, submissionIds)));
   return new Map(rows.map((r) => [r.submissionId, r]));
 }

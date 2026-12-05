@@ -10,11 +10,15 @@
  *   --only CODE        chỉ xử lý một bài tập (vd EXP-CPP-PRIMES); dùng kèm --reset để nạp lại riêng bài đó
  *   --scan-only        chỉ kích hoạt quét trùng lặp (Nhóm 1.1) cho các bài EXP-* rồi in bảng tổng hợp
  *   --skip-scan        bỏ qua bước quét trùng lặp
+ *   --update-meta      chỉ cập nhật thông tin đề (tiêu đề, đề bài, ngôn ngữ, chữ ký, lời giải mẫu, giới hạn) của các bài
+ *                      đã seed qua PUT /api/assignments/:id — giữ nguyên test (gửi kèm id) + rubric (id) → không xoá
+ *                      test_runs / điểm chuẩn, không chấm lại, không quét
  *   --dir PATH         thư mục dataset (mặc định <cwd>/apps/api/experiments/dataset)
  * Biến môi trường: API_URL (http://localhost:8787), DATABASE_URL, TEACHER_SESSION (tk_tw_check).
  *
  * Bài tập ở chế độ "viết hàm": assignment.json có `signature`, test = mảng JSON đối số / giá trị trả về,
- * bài nộp chỉ gồm hàm (backend tự ghép driver khi chấm).
+ * bài nộp chỉ gồm hàm (backend tự ghép driver khi chấm). Đề bài chỉ mô tả bài toán + ràng buộc (không code);
+ * `languages` = [một ngôn ngữ] — mọi bài nộp của đề được nộp bằng ngôn ngữ đó.
  *
  * KHÔNG gọi LLM và KHÔNG tạo điểm chuẩn — giảng viên tự chấm tay trên giao diện Thực nghiệm.
  */
@@ -41,6 +45,7 @@ const RESET = flag("--reset");
 const FORCE = flag("--force");
 const SCAN_ONLY = flag("--scan-only");
 const SKIP_SCAN = flag("--skip-scan");
+const UPDATE_META = flag("--update-meta");
 
 const EMAIL_DOMAIN = "dataset.local";
 const SUBMIT_GAP_MS = 1000;
@@ -64,7 +69,7 @@ type ManifestItem = {
 };
 type Signature = { functionName: string; params: { name: string; type: string }[]; returnType: string };
 /** Gửi nguyên văn tới POST /api/assignments (assignmentInputSchema) — gồm cả `signature` (chế độ viết hàm). */
-type AssignmentJson = { code: string; title: string; language: "python" | "cpp"; signature: Signature; [k: string]: unknown };
+type AssignmentJson = { code: string; title: string; languages: ("python" | "cpp")[]; signature: Signature; [k: string]: unknown };
 type Pack = { dir: string; assignment: AssignmentJson; items: (ManifestItem & { source: string })[] };
 
 function loadPacks(): Pack[] {
@@ -76,6 +81,7 @@ function loadPacks(): Pack[] {
     const assignment = JSON.parse(readFileSync(aPath, "utf8")) as AssignmentJson;
     if (ONLY && assignment.code !== ONLY) continue;
     if (!assignment.signature?.functionName) throw new Error(`${aPath}: thiếu "signature" (bài tập phải ở chế độ viết hàm)`);
+    if (assignment.languages?.length !== 1) throw new Error(`${aPath}: "languages" phải gồm đúng một ngôn ngữ (bài nộp của bộ dữ liệu cùng ngôn ngữ)`);
     const manifest = JSON.parse(readFileSync(join(DIR, name, "manifest.json"), "utf8")) as { submissions: ManifestItem[] };
     const items = manifest.submissions.map((m) => ({ ...m, source: readFileSync(join(DIR, name, "submissions", m.file), "utf8") }));
     packs.push({ dir: name, assignment, items });
@@ -229,7 +235,10 @@ async function seedPack(pack: Pack): Promise<{ assignmentId: string; rows: Row[]
       unmarked.add(assignmentId);
       await sql`update assignments set is_dataset = false where id = ${assignmentId}`;
       const token = await createSession(userId);
-      const r = await api<{ id: string }>("POST", `/assignments/${assignmentId}/submissions`, token, { sourceCode: item.source });
+      const r = await api<{ id: string }>("POST", `/assignments/${assignmentId}/submissions`, token, {
+        language: pack.assignment.languages[0],
+        sourceCode: item.source,
+      });
       submissionId = must(r, `nộp bài ${item.label}`).id;
       process.stdout.write(`  ${item.label} nộp ${submissionId} … `);
     }
@@ -283,13 +292,17 @@ async function scan(assignmentId: string, code: string): Promise<boolean> {
   const t0 = Date.now();
   for (;;) {
     await sleep(3000);
-    const [s] = await sql`
-      select status from similarity_scans
-      where assignment_id = ${assignmentId} and requested_at >= ${now}
-      order by requested_at desc limit 1`;
-    if (s && s.status !== "processing" && s.status !== "pending") {
-      console.log(s.status);
-      return s.status === "done";
+    // Mỗi ngôn ngữ một scan (chung batch_id) → chờ mọi scan của lần quét này xong.
+    const scans = await sql`
+      select language, status from similarity_scans
+      where batch_id = (
+        select batch_id from similarity_scans
+        where assignment_id = ${assignmentId} and requested_at >= ${now}
+        order by requested_at desc limit 1)
+      order by language`;
+    if (scans.length && scans.every((s) => s.status !== "processing" && s.status !== "pending")) {
+      console.log(scans.map((s) => `${s.language}: ${s.status}`).join(", "));
+      return scans.every((s) => s.status === "done");
     }
     if (Date.now() - t0 > SCAN_TIMEOUT_MS) {
       console.log("quá thời gian chờ");
@@ -388,12 +401,49 @@ function printTable(rows: Row[]) {
   for (const r of mism) console.log(`  ✗ ${r.label} ${r.category}: ${r.verdict} ${r.passed}/${r.total} (mong đợi ${r.expected}) ${r.tests}`);
 }
 
+type Detail = {
+  id: string;
+  testCases: { id: string; input: string; expectedOutput: string; isSample: boolean; note: string | null }[];
+  rubric: { id: string; key: string; name: string; description: string; maxPoints: number }[];
+};
+
+/**
+ * --update-meta: cập nhật thông tin đề từ assignment.json, giữ nguyên test + rubric đang có trong DB
+ * (gửi kèm id → backend cập nhật tại chỗ, không xoá/tạo lại → test_runs & điểm chuẩn còn nguyên, không chấm lại).
+ */
+async function updateMeta(packs: Pack[]) {
+  const list = must(await api<{ id: string; code: string }[]>("GET", "/assignments", TEACHER), "GET /assignments");
+  for (const pack of packs) {
+    const found = list.find((a) => a.code === pack.assignment.code);
+    if (!found) {
+      console.log(`${pack.assignment.code}: chưa được seed — bỏ qua`);
+      continue;
+    }
+    const d = must(await api<Detail>("GET", `/assignments/${found.id}`, TEACHER), `GET /assignments/${found.id}`);
+    const { testCases: _t, rubric: _r, ...meta } = pack.assignment;
+    const body = {
+      ...meta,
+      testCases: d.testCases.map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note })),
+      rubric: d.rubric.map((r) => ({ id: r.id, key: r.key, name: r.name, description: r.description, maxPoints: r.maxPoints })),
+    };
+    const after = must(await api<Detail>("PUT", `/assignments/${found.id}`, TEACHER, body), `PUT /assignments/${found.id}`);
+    const same =
+      after.testCases.length === d.testCases.length &&
+      after.testCases.every((t, i) => t.id === d.testCases[i]!.id) &&
+      after.rubric.every((r, i) => r.id === d.rubric[i]?.id);
+    console.log(`${pack.assignment.code}: đã cập nhật đề (${after.testCases.length} test, ${after.rubric.length} tiêu chí${same ? ", id giữ nguyên" : ", ✗ ID THAY ĐỔI"})`);
+    if (!same) process.exitCode = 1;
+  }
+}
+
 // ---------------------------------------------------------------- main
 
 async function main() {
   const packs = loadPacks();
   const me = await api("GET", "/auth/me", TEACHER);
   if (me.status === 401) throw new Error(`phiên giảng viên "${TEACHER}" không hợp lệ (đặt TEACHER_SESSION)`);
+
+  if (UPDATE_META) return updateMeta(packs);
 
   let results: { assignmentId: string; rows: Row[] }[];
   if (SCAN_ONLY) {

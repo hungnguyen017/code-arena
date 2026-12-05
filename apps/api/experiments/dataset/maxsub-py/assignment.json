@@ -1,8 +1,10 @@
 {
   "code": "EXP-PY-MAXSUB",
   "title": "Tổng đoạn con lớn nhất",
-  "statementMd": "## Tổng đoạn con lớn nhất\n\nViết hàm `max_subarray(nums)` nhận vào dãy số nguyên `nums` gồm $n$ phần tử và **trả về tổng lớn nhất** của một đoạn con liên tiếp **khác rỗng** `nums[l..r]` ($0 \\le l \\le r < n$).\n\n```python\ndef max_subarray(nums: list[int]) -> int\n```\n\n### Ràng buộc\n- $1 \\le n \\le 10^5$.\n- $|nums_i| \\le 10^9$ — tổng có thể vượt quá $2^{31}$ (kiểu trả về là `long`).\n\n### Ví dụ\n| Lời gọi | Trả về |\n|---|---|\n| `max_subarray([-2, 1, -3, 4, -1, 2, 1, -5, 4])` | `6` |\n| `max_subarray([5, -2, 3, -10, 4])` | `6` |\n\nGiải thích ví dụ 1: đoạn `[4, -1, 2, 1]` có tổng 6.\n\n### Lưu ý\n- Đoạn con phải có ít nhất 1 phần tử (kể cả khi mọi số đều âm).\n- Chỉ viết hàm, không đọc input hay in kết quả — hệ thống tự gọi hàm với từng test.\n- Giới hạn thời gian 2 giây — thuật toán $O(n^2)$ sẽ không kịp với $n = 10^5$.\n",
-  "language": "python",
+  "statementMd": "## Tổng đoạn con lớn nhất\n\nCho dãy số nguyên $nums$ gồm $n$ phần tử. Hãy tìm **tổng lớn nhất** của một đoạn con liên tiếp **khác rỗng** $nums_l, nums_{l+1}, \\ldots, nums_r$ ($0 \\le l \\le r < n$).\n\n### Ràng buộc\n- $1 \\le n \\le 10^5$.\n- $|nums_i| \\le 10^9$ — tổng có thể vượt quá $2^{31}$.\n\n### Lưu ý\n- Đoạn con phải có ít nhất 1 phần tử (kể cả khi mọi số đều âm).\n- Giới hạn thời gian 2 giây — thuật toán $O(n^2)$ sẽ không kịp với $n = 10^5$.\n",
+  "languages": [
+    "python"
+  ],
   "signature": {
     "functionName": "max_subarray",
     "params": [
@@ -13,7 +15,6 @@
     ],
     "returnType": "long"
   },
-  "templateCode": "def max_subarray(nums: list[int]) -> int:\n    # Viết code ở đây\n    pass\n",
   "referenceSolution": "def max_subarray(nums: list[int]) -> int:\n    # Kadane: run = tổng lớn nhất của đoạn kết thúc tại phần tử đang xét\n    best = nums[0]\n    run = 0\n    for x in nums:\n        run = x if run < 0 else run + x\n        if run > best:\n            best = run\n    return best\n",
   "timeLimitMs": 2000,
   "memoryLimitMb": 256,

@@ -39,10 +39,13 @@ submissionRoutes.post("/assignments/:id/submissions", async (c) => {
   const user = c.var.user!;
   const assignment = await db.query.assignments.findFirst({
     where: eq(assignments.id, id),
-    columns: { id: true, language: true, deadlineAt: true, isDataset: true },
+    columns: { id: true, languages: true, deadlineAt: true, isDataset: true },
   });
   // Bài tập thuộc bộ dữ liệu thực nghiệm: SV không thấy/không nộp được.
   if (!assignment || (assignment.isDataset && user.role !== "teacher")) return c.json({ error: "not_found" }, 404);
+  if (!assignment.languages.includes(parsed.data.language)) {
+    return c.json({ error: "language_not_allowed", allowed: assignment.languages }, 400);
+  }
   // GV luôn được nộp (để kiểm tra lời giải mẫu).
   if (user.role !== "teacher" && assignment.deadlineAt && assignment.deadlineAt.getTime() < Date.now()) {
     return c.json({ error: "deadline_passed" }, 403);
@@ -53,7 +56,7 @@ submissionRoutes.post("/assignments/:id/submissions", async (c) => {
     .values({
       assignmentId: assignment.id,
       studentId: user.id,
-      language: assignment.language,
+      language: parsed.data.language,
       sourceCode: parsed.data.sourceCode,
       status: "queued",
     })
@@ -81,6 +84,9 @@ submissionRoutes.post("/assignments/:id/run", async (c) => {
   const db = c.var.db;
   const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, id) });
   if (!assignment || (assignment.isDataset && c.var.user!.role !== "teacher")) return c.json({ error: "not_found" }, 404);
+  if (!assignment.languages.includes(parsed.data.language)) {
+    return c.json({ error: "language_not_allowed", allowed: assignment.languages }, 400);
+  }
   const samples = await db
     .select()
     .from(testCases)
@@ -94,7 +100,7 @@ submissionRoutes.post("/assignments/:id/run", async (c) => {
     const runner = createSandboxRunner(await getSettings(db, c.env, "sandbox"));
     const res = await runFunctionTests(
       runner,
-      assignment.language,
+      parsed.data.language,
       signature,
       parsed.data.sourceCode,
       samples.map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expectedOutput })),
@@ -219,6 +225,7 @@ submissionRoutes.get("/assignments/:id/submissions", async (c) => {
     .select({
       id: submissions.id,
       studentId: submissions.studentId,
+      language: submissions.language,
       status: submissions.status,
       verdict: submissions.verdict,
       passed: submissions.passed,
@@ -239,6 +246,7 @@ submissionRoutes.get("/assignments/:id/submissions", async (c) => {
     return {
       id: r.id,
       student: r.student,
+      language: r.language,
       status: r.status,
       verdict: r.verdict,
       passed: r.passed,

@@ -7,11 +7,13 @@
  *         bản gửi sandbox; precheck = lỗi CE phát hiện tĩnh (vd C++ tự viết main) hoặc null.
  *   {"cmd": "normalize", "signature": {...}, "input": "...", "expectedOutput": "..."}
  *       → in JSON kết quả normalizeTestCase (dạng canonical mà backend lưu).
+ *   {"cmd": "template", "language": "python"|"cpp", "signature": {...}}
+ *       → in code khung (templateFor) — chuỗi thô, không phải JSON.
  *   {"cmd": "similarity", "request": SimilarityScanRequest}
  *       → in JSON kết quả Mock Nhóm 1.1 (không gọi mạng, không gọi LLM).
  */
 import { readFileSync } from "node:fs";
-import { normalizeTestCase } from "../../../../packages/shared/src/signature";
+import { normalizeTestCase, templateFor } from "../../../../packages/shared/src/signature";
 import { CE_MARKER, driverPrecheck, wrapWithDriver } from "../../src/sandbox/driver";
 import { computeMockResults } from "../../src/similarity/mock";
 
@@ -28,6 +30,9 @@ switch (req.cmd) {
     break;
   case "normalize":
     out = JSON.stringify(normalizeTestCase(req.signature, req.input, req.expectedOutput));
+    break;
+  case "template":
+    out = templateFor(req.signature, req.language);
     break;
   case "similarity":
     out = JSON.stringify(computeMockResults(req.request, { scanId: "local", reportBaseUrl: "http://local" }));

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { SubmissionStatusBadge } from "@/components/VerdictBadge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LanguageBadges } from "@/components/LanguageBadges";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -43,7 +44,7 @@ export function StudentAssignmentsPage() {
                   <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
                     <span className="w-24 font-mono text-sm text-muted-foreground">{a.code}</span>
                     <span className="min-w-48 flex-1 font-medium">{a.title}</span>
-                    <Badge variant="secondary">{a.language === "cpp" ? "C++" : "Python"}</Badge>
+                    <LanguageBadges languages={a.languages} />
                     <span className="flex w-56 flex-col items-start gap-0.5 text-sm">
                       {d.past ? (
                         <>

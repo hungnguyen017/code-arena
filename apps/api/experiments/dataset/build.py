@@ -132,8 +132,14 @@ def tool(req):
     return r.stdout
 
 
+def lang(a):
+    """Ngôn ngữ của đề trong bộ dữ liệu (mỗi đề chỉ một ngôn ngữ: languages = [lang])."""
+    assert len(a["languages"]) == 1, f"{a['code']}: bộ dữ liệu cần đúng một ngôn ngữ / đề"
+    return a["languages"][0]
+
+
 def wrap(a, code):
-    return json.loads(tool({"cmd": "wrap", "language": a["language"], "signature": a["signature"], "code": code}))
+    return json.loads(tool({"cmd": "wrap", "language": lang(a), "signature": a["signature"], "code": code}))
 
 
 # ---------------------------------------------------------------- running code
@@ -158,7 +164,7 @@ class Program:
         self.compile_error = w["precheck"]
         self.ce_marker = w["ceMarker"]
         source = w["code"]
-        if a["language"] == "python":
+        if lang(a) == "python":
             path = os.path.join(workdir, "main.py")
             with open(path, "w") as f:
                 f.write(source)
@@ -234,8 +240,9 @@ def similarity(a, items, sources):
     """Mock Nhóm 1.1 trên các bài nộp của một đề; trả về {file: (risk, sim, matched_file)}."""
     req = {
         "assignment_id": a["code"],
-        "language": a["language"],
-        "template_code": a.get("templateCode") or "",
+        "language": lang(a),
+        # Code khung = templateFor(signature, language), giống backend gửi Nhóm 1.1.
+        "template_code": tool({"cmd": "template", "language": lang(a), "signature": a["signature"]}),
         "submissions": [{"submission_id": it["file"], "student_id": it["label"], "source_code": sources[it["file"]]}
                         for it in items],
     }
@@ -250,7 +257,7 @@ def check(names, slack):
         with open(os.path.join(ROOT, name, "manifest.json")) as f:
             manifest = json.load(f)
         limit = a["timeLimitMs"] / 1000 * slack
-        print(f"\n== {a['code']} ({a['language']}, TL {a['timeLimitMs']} ms × slack {slack})")
+        print(f"\n== {a['code']} ({lang(a)}, TL {a['timeLimitMs']} ms × slack {slack})")
         sources = {}
         for item in manifest["submissions"]:
             with open(os.path.join(ROOT, name, "submissions", item["file"])) as f:

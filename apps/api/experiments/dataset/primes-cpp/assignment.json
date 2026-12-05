@@ -1,8 +1,10 @@
 {
   "code": "EXP-CPP-PRIMES",
   "title": "Đếm số nguyên tố trong đoạn",
-  "statementMd": "## Đếm số nguyên tố trong đoạn\n\nViết hàm `count_primes(L, R)` trả lời $Q$ truy vấn: truy vấn thứ $i$ hỏi có bao nhiêu số nguyên tố $p$ thoả mãn $L_i \\le p \\le R_i$. Hàm **trả về mảng** gồm $Q$ số, phần tử thứ $i$ là đáp án của truy vấn thứ $i$.\n\n```cpp\nvector<int> count_primes(const vector<int>& L, const vector<int>& R)\n```\n\n### Ràng buộc\n- $1 \\le Q \\le 10^4$, `L` và `R` cùng độ dài $Q$.\n- $1 \\le L_i \\le R_i \\le 10^7$.\n\n### Ví dụ\n| Lời gọi | Trả về |\n|---|---|\n| `count_primes([2, 11, 24], [10, 20, 28])` | `[4, 4, 0]` |\n| `count_primes([97, 100], [97, 200])` | `[1, 21]` |\n\n### Lưu ý\n- Số 1 **không** phải là số nguyên tố.\n- Chỉ viết hàm (không viết `main`, không đọc/in dữ liệu) — hệ thống tự gọi hàm với từng test.\n- Giới hạn thời gian 1 giây, bộ nhớ 256 MB. Kiểm tra từng số bằng phép chia thử hoặc duyệt lại cả đoạn cho mỗi truy vấn sẽ không kịp với test lớn — hãy tiền xử lý.\n",
-  "language": "cpp",
+  "statementMd": "## Đếm số nguyên tố trong đoạn\n\nCho $Q$ truy vấn, truy vấn thứ $i$ gồm hai số $L_i$ và $R_i$: hỏi có bao nhiêu số nguyên tố $p$ thoả mãn $L_i \\le p \\le R_i$. Hãy trả lời tất cả truy vấn — kết quả là dãy $Q$ số, số thứ $i$ là đáp án của truy vấn thứ $i$.\n\n### Ràng buộc\n- $1 \\le Q \\le 10^4$; $L$ và $R$ có cùng độ dài $Q$.\n- $1 \\le L_i \\le R_i \\le 10^7$.\n\n### Lưu ý\n- Số 1 **không** phải là số nguyên tố.\n- Giới hạn thời gian 1 giây, bộ nhớ 256 MB. Kiểm tra từng số bằng phép chia thử hoặc duyệt lại cả đoạn cho mỗi truy vấn sẽ không kịp với test lớn — hãy tiền xử lý.\n",
+  "languages": [
+    "cpp"
+  ],
   "signature": {
     "functionName": "count_primes",
     "params": [
@@ -17,7 +19,6 @@
     ],
     "returnType": "int[]"
   },
-  "templateCode": "#include <bits/stdc++.h>\nusing namespace std;\n\nvector<int> count_primes(const vector<int>& L, const vector<int>& R) {\n    // Viết code ở đây\n}\n",
   "referenceSolution": "#include <bits/stdc++.h>\nusing namespace std;\n\nvector<int> count_primes(const vector<int>& L, const vector<int>& R) {\n    int q = L.size();\n    int hi = 2;\n    for (int r : R) hi = max(hi, r);\n    // Sàng Eratosthenes tới max R + mảng đếm tích luỹ: prefix[i] = số số nguyên tố <= i.\n    vector<char> composite(hi + 1, 0);\n    composite[0] = composite[1] = 1;\n    for (long long i = 2; i * i <= hi; ++i)\n        if (!composite[i])\n            for (long long j = i * i; j <= hi; j += i) composite[j] = 1;\n    vector<int> prefix(hi + 1, 0);\n    for (int i = 1; i <= hi; ++i) prefix[i] = prefix[i - 1] + !composite[i];\n    vector<int> answer(q);\n    for (int i = 0; i < q; ++i) answer[i] = prefix[R[i]] - prefix[L[i] - 1];\n    return answer;\n}\n",
   "timeLimitMs": 1000,
   "memoryLimitMb": 256,

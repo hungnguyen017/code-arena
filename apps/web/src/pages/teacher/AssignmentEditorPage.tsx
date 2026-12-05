@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
-import { RUBRIC_TOTAL, assignmentInputSchema, functionSignatureSchema, signatureLine, templateFor, type AssignmentDetail, type FunctionSignature, type Language } from "@code-arena/shared";
+import { RUBRIC_TOTAL, assignmentInputSchema, type AssignmentDetail, type FunctionSignature, type Language } from "@code-arena/shared";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, errorMessage } from "../../lib/api";
@@ -57,15 +57,13 @@ export function AssignmentEditorPage() {
   const [loading, setLoading] = useState(editing);
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
-  const [language, setLanguage] = useState<Language>("python");
+  const [languages, setLanguages] = useState<Language[]>(["python", "cpp"]);
   const [statementMd, setStatementMd] = useState("");
-  const [templateCode, setTemplateCode] = useState("");
   const [referenceSolution, setReferenceSolution] = useState("");
   const [timeLimitMs, setTimeLimitMs] = useState("2000");
   const [memoryLimitMb, setMemoryLimitMb] = useState("256");
   const [deadline, setDeadline] = useState("");
   const [signature, setSignature] = useState<FunctionSignature>(DEFAULT_SIGNATURE);
-  const lastAuto = useRef<string | null>(null);
   const [tests, setTests] = useState<TestRow[]>(() => [newTest()]);
   const [rubric, setRubric] = useState<CritRow[]>(defaultRubric);
   const [issues, setIssues] = useState<string[]>([]);
@@ -75,13 +73,12 @@ export function AssignmentEditorPage() {
     if (!id) return;
     getAssignment(id).then(
       (a: AssignmentDetail) => {
-        setCode(a.code); setTitle(a.title); setLanguage(a.language); setStatementMd(a.statementMd);
-        setTemplateCode(a.templateCode ?? ""); setReferenceSolution(a.referenceSolution ?? "");
+        setCode(a.code); setTitle(a.title); setLanguages(a.languages); setStatementMd(a.statementMd);
+        setReferenceSolution(a.referenceSolution ?? "");
         setTimeLimitMs(String(a.timeLimitMs)); setMemoryLimitMb(String(a.memoryLimitMb));
         setDeadline(toLocalInput(a.deadlineAt));
         const sig = a.signature ?? DEFAULT_SIGNATURE;
         setSignature(sig);
-        lastAuto.current = templateFor(sig, a.language);
         setTests(a.testCases.map((t) => ({
           key: seq++, id: t.id, ...splitInput(t.input), expectedOutput: t.expectedOutput, isSample: t.isSample, note: t.note ?? "",
         })));
@@ -93,15 +90,6 @@ export function AssignmentEditorPage() {
       (e) => { setIssues([errorMessage(e)]); setLoading(false); },
     );
   }, [id]);
-
-  // Tự điền code khung khi trống hoặc còn đúng bằng bản tự sinh trước đó.
-  useEffect(() => {
-    if (loading || !functionSignatureSchema.safeParse(signature).success) return;
-    const next = templateFor(signature, language);
-    if (templateCode === "" || templateCode === lastAuto.current) setTemplateCode(next);
-    lastAuto.current = next;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, language, loading]);
 
   const patchTest = (key: number, p: Partial<TestRow>) => setTests((l) => l.map((t) => (t.key === key ? { ...t, ...p } : t)));
   const patchCrit = (key: number, p: Partial<CritRow>) => setRubric((l) => l.map((c) => (c.key === key ? { ...c, ...p } : c)));
@@ -116,8 +104,7 @@ export function AssignmentEditorPage() {
       code: code.trim(),
       title: title.trim(),
       statementMd,
-      language,
-      templateCode: templateCode.trim() ? templateCode : null,
+      languages,
       referenceSolution: referenceSolution.trim() ? referenceSolution : null,
       timeLimitMs: Number(timeLimitMs),
       memoryLimitMb: Number(memoryLimitMb),
@@ -192,28 +179,33 @@ export function AssignmentEditorPage() {
               <Label htmlFor="title">Tiêu đề</Label>
               <Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
             </div>
-            <div className="flex w-40 flex-col gap-2">
-              <Label htmlFor="language">Ngôn ngữ</Label>
-              <Select value={language} onValueChange={(v) => setLanguage(v as Language)}>
-                <SelectTrigger id="language" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="python">Python</SelectItem>
-                  <SelectItem value="cpp">C++</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="flex flex-col gap-2">
+              <Label>Ngôn ngữ cho phép</Label>
+              <div className="flex h-9 items-center gap-4">
+                {(["python", "cpp"] as const).map((l) => (
+                  <div key={l} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`lang-${l}`}
+                      checked={languages.includes(l)}
+                      onCheckedChange={(c) => setLanguages((cur) => {
+                        const next = c === true ? [...cur.filter((x) => x !== l), l] : cur.filter((x) => x !== l);
+                        return next.length === 0 ? cur : (["python", "cpp"] as const).filter((x) => next.includes(x));
+                      })}
+                    />
+                    <Label htmlFor={`lang-${l}`} className="font-normal">{l === "cpp" ? "C++" : "Python"}</Label>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="statement">Đề bài (Markdown)</Label>
             <Textarea id="statement" className="min-h-70" value={statementMd} onChange={(e) => setStatementMd(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="template">Code khung cho sinh viên (tuỳ chọn)</Label>
-            <Textarea id="template" className={mono} rows={8} value={templateCode} onChange={(e) => setTemplateCode(e.target.value)} spellCheck={false} />
+            <p className="text-sm text-muted-foreground">Chỉ mô tả bài toán và ràng buộc — không đưa code/chữ ký hàm vào đề. Ví dụ được lấy tự động từ các test mẫu.</p>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="reference">Lời giải mẫu (tuỳ chọn)</Label>
-            <Textarea id="reference" className={mono} placeholder={`${signatureLine(signature, language)}${language === "python" ? ":\n    ..." : " {\n    ...\n}"}`} rows={8} value={referenceSolution} onChange={(e) => setReferenceSolution(e.target.value)} spellCheck={false} />
+            <Textarea id="reference" className={mono} placeholder="Dán lời giải mẫu (Python hoặc C++) vào đây" rows={8} value={referenceSolution} onChange={(e) => setReferenceSolution(e.target.value)} spellCheck={false} />
             <p className="text-sm text-muted-foreground">Dùng để phát hiện AI lộ đáp án — SV không thấy.</p>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -233,7 +225,7 @@ export function AssignmentEditorPage() {
         </CardContent>
       </Card>
 
-      <SignatureEditor value={signature} language={language} onChange={setSignature} onGenerateTemplate={(c) => { setTemplateCode(c); lastAuto.current = c; toast.success("Đã tạo code khung"); }} />
+      <SignatureEditor value={signature} languages={languages} onChange={setSignature} />
 
       <Card>
         <CardHeader>
