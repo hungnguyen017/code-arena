@@ -246,9 +246,6 @@ function LlmSection({ initial, onSaved }: { initial: PublicSettings["llm"]; onSa
         <Field label="Model chấm điểm" hint={models.length ? `${models.length} model khả dụng` : undefined}>
           <Input list="llm-models" value={v.gradingModel} onChange={(e) => setV({ ...v, gradingModel: e.target.value })} />
         </Field>
-        <Field label="Model cho thực nghiệm" hint="Để trống = dùng model chấm điểm">
-          <Input list="llm-models" value={v.experimentModel} onChange={(e) => setV({ ...v, experimentModel: e.target.value })} />
-        </Field>
       </div>
       <div className="flex flex-col gap-4 sm:flex-row">
         <Field label="Temperature">

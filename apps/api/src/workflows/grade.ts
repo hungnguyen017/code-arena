@@ -4,7 +4,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { gradeSubmission, type GradeResult } from "../ai";
 import { createDb, type Db } from "../db/client";
-import { assignments, datasetItems, similarityScans, submissions } from "../db/schema";
+import { assignments, similarityScans, submissions } from "../db/schema";
 import { buildGradingContext, GradingContextError } from "../grading/context";
 import { recordGrading, saveSimilarityResults } from "../grading/persist";
 import { latestJudgedSubmissions } from "../grading/queries";
@@ -12,14 +12,7 @@ import { getSettings } from "../lib/settings";
 import { parseSignature } from "../sandbox/function";
 import { createSimilarityClient, SimilarityError } from "../similarity";
 
-export type GradeParams = {
-  assignmentId: string;
-  /**
- * Group 1.1 scan only (used for the experiment dataset): no AI grading, no grades written,
- * assignment grading_status unchanged.
-   */
-  scanOnly?: boolean;
-};
+export type GradeParams = { assignmentId: string };
 
 /** Cap on poll attempts so an instance's total step count stays within Workflows limits. */
 const MAX_POLLS = 300;
@@ -52,11 +45,9 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
 
   override async run(event: Readonly<WorkflowEvent<GradeParams>>, step: WorkflowStep) {
     const { assignmentId } = event.payload;
-    const scanOnly = event.payload.scanOnly === true;
     try {
-      return await this.grade(assignmentId, step, scanOnly);
+      return await this.grade(assignmentId, step);
     } catch (err) {
-      if (scanOnly) throw err;
       // Unexpected error (DB…): don't leave the assignment stuck in 'grading' — the teacher can re-trigger grading.
       console.error(`grade ${assignmentId}: failed`, errMsg(err));
       await step.do("abort", async () => this.setStatus(assignmentId, "graded"));
@@ -64,22 +55,13 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
     }
   }
 
-  private async grade(assignmentId: string, step: WorkflowStep, scanOnly: boolean) {
+  private async grade(assignmentId: string, step: WorkflowStep) {
     const start = await step.do("start", async () =>
       this.withDb(async (db) => {
         const a = await db.query.assignments.findFirst({ where: eq(assignments.id, assignmentId), columns: { id: true } });
         if (!a) return null;
-        if (!scanOnly) await db.update(assignments).set({ gradingStatus: "grading" }).where(eq(assignments.id, assignmentId));
-        let ids = (await latestJudgedSubmissions(db, assignmentId)).map((s) => s.id);
-        if (scanOnly) {
-          // Dataset: scan all submissions in dataset_items (may not be the simulated student's latest submission).
-          const items = await db
-            .select({ id: submissions.id })
-            .from(datasetItems)
-            .innerJoin(submissions, eq(submissions.id, datasetItems.submissionId))
-            .where(and(eq(submissions.assignmentId, assignmentId), eq(submissions.status, "judged")));
-          ids = [...new Set([...ids, ...items.map((s) => s.id)])];
-        }
+        await db.update(assignments).set({ gradingStatus: "grading" }).where(eq(assignments.id, assignmentId));
+        const ids = (await latestJudgedSubmissions(db, assignmentId)).map((s) => s.id);
         // The Group 1.1 API takes one language per scan -> group submissions by language (C++ submissions are only compared with C++).
         const langs = ids.length
           ? await db.select({ id: submissions.id, language: submissions.language }).from(submissions).where(inArray(submissions.id, ids))
@@ -103,7 +85,6 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
     );
     if (!start) return { ok: false, reason: "assignment_not_found" };
     if (start.submissionIds.length === 0) {
-      if (scanOnly) return { ok: true, scanOnly: true, similarity: false, total: 0 };
       await step.do("finish", async () => this.setStatus(assignmentId, "graded"));
       return { ok: true, graded: 0, total: 0 };
     }
@@ -176,7 +157,6 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
     const doneLanguages = pending.filter((p) => final.get(p.scanId) === "done").map((p) => p.language);
     const similarity = doneLanguages.length > 0;
 
-    if (scanOnly) return { ok: true, scanOnly: true, similarity, doneLanguages, total: start.submissionIds.length };
 
     // ---------- AI grades each submission ----------
     // A submission's duplicate result = the 'done' scan in the same batch and language (none -> graded without duplicate data).

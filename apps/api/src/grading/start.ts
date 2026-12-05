@@ -54,8 +54,6 @@ export async function startDueGradings(db: Db, env: Env): Promise<string[]> {
     .where(
       and(
         eq(assignments.gradingStatus, "open"),
-        // Experiment datasets are not graded officially.
-        eq(assignments.isDataset, false),
         isNotNull(assignments.deadlineAt),
         lt(assignments.deadlineAt, sql`now()`),
         exists(

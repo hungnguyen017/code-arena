@@ -8,6 +8,7 @@ import {
   type AssignmentInput,
   type AssignmentSummary,
   type RubricCriterion,
+  type RubricLevel,
   type TestCase,
 } from "@code-arena/shared";
 import { and, count, countDistinct, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -35,8 +36,7 @@ function isUniqueViolation(err: unknown): boolean {
 
 async function loadDetail(db: Db, id: string, teacher: boolean): Promise<AssignmentDetail | null> {
   const [a] = await db.select().from(assignments).where(eq(assignments.id, id)).limit(1);
-  // Assignment belongs to an experiment dataset: students cannot see it.
-  if (!a || (a.isDataset && !teacher)) return null;
+  if (!a) return null;
   const [tests, rubric] = await Promise.all([
     db.select().from(testCases).where(eq(testCases.assignmentId, id)).orderBy(testCases.ord),
     db.select().from(rubricCriteria).where(eq(rubricCriteria.assignmentId, id)).orderBy(rubricCriteria.ord),
@@ -71,8 +71,8 @@ async function loadDetail(db: Db, id: string, teacher: boolean): Promise<Assignm
       name: r.name,
       description: r.description,
       maxPoints: r.maxPoints,
+      levels: (r.levels as RubricLevel[] | null) ?? [],
     })),
-    isDataset: a.isDataset,
   };
 }
 
@@ -85,7 +85,6 @@ assignmentRoutes.get("/", returns(z.array(assignmentSummarySchema), { summary: "
     db
       .select()
       .from(assignments)
-      .where(teacher ? undefined : eq(assignments.isDataset, false))
       .orderBy(desc(assignments.createdAt)),
     db.select({ id: testCases.assignmentId, n: count() }).from(testCases).groupBy(testCases.assignmentId),
     db
@@ -127,7 +126,6 @@ assignmentRoutes.get("/", returns(z.array(assignmentSummarySchema), { summary: "
         testCaseCount: tcMap.get(a.id) ?? 0,
         submissionCount: subMap.get(a.id) ?? 0,
         myLatest: l ? { id: l.id, status: l.status, verdict: l.verdict } : null,
-        isDataset: a.isDataset,
       };
     }),
   );
@@ -209,6 +207,7 @@ const rubricRow = (assignmentId: string, r: AssignmentInput["rubric"][number], o
   name: r.name,
   description: r.description,
   maxPoints: r.maxPoints,
+  levels: [...r.levels].sort((x, y) => x.points - y.points),
 });
 
 assignmentRoutes.get("/:id", returns(assignmentDetailSchema, { summary: "Assignment detail" }), async (c) => {

@@ -4,6 +4,7 @@ import {
   type RiskLevel,
   type SettingsValues,
   type SimilarityResult,
+  type RubricLevel,
 } from "@code-arena/shared";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client";
@@ -37,16 +38,18 @@ export async function latestJudgedSubmissions(db: Db, assignmentId: string) {
 }
 
 export async function loadRubric(db: Db, assignmentId: string) {
-  return db
+  const rows = await db
     .select({
       key: rubricCriteria.key,
       name: rubricCriteria.name,
       description: rubricCriteria.description,
       maxPoints: rubricCriteria.maxPoints,
+      levels: rubricCriteria.levels,
     })
     .from(rubricCriteria)
     .where(eq(rubricCriteria.assignmentId, assignmentId))
     .orderBy(asc(rubricCriteria.ord));
+  return rows.map((r) => ({ ...r, levels: (r.levels as RubricLevel[] | null) ?? [] }));
 }
 
 /**

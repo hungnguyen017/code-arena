@@ -43,10 +43,8 @@ gradingRoutes.post("/assignments/:id/grade", returns(instanceIdSchema, { status:
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
-  const a = await db.query.assignments.findFirst({ where: eq(assignments.id, id), columns: { id: true, isDataset: true } });
+  const a = await db.query.assignments.findFirst({ where: eq(assignments.id, id), columns: { id: true } });
   if (!a) return c.json({ error: "not_found" }, 404);
-  // Experiment datasets: graded only via /api/experiments (does not write the grades table).
-  if (a.isDataset) return c.json({ error: "dataset_assignment" }, 400);
   const r = await startGrading(db, c.env, id, "any");
   if (r.ok) return c.json({ instanceId: r.instanceId }, 202);
   if (r.reason === "already_grading") return c.json({ error: "already_grading" }, 409);

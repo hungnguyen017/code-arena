@@ -43,10 +43,9 @@ submissionRoutes.post("/assignments/:id/submissions", returns(z.object({ id: z.s
   const user = c.var.user!;
   const assignment = await db.query.assignments.findFirst({
     where: eq(assignments.id, id),
-    columns: { id: true, languages: true, deadlineAt: true, isDataset: true },
+    columns: { id: true, languages: true, deadlineAt: true },
   });
-  // Assignment belongs to an experiment dataset: students cannot see or submit.
-  if (!assignment || (assignment.isDataset && user.role !== "teacher")) return c.json({ error: "not_found" }, 404);
+  if (!assignment) return c.json({ error: "not_found" }, 404);
   if (!assignment.languages.includes(body.language)) {
     return c.json({ error: "language_not_allowed", allowed: assignment.languages }, 400);
   }
@@ -86,7 +85,7 @@ submissionRoutes.post("/assignments/:id/run", returns(runResultSchema, { summary
 
   const db = c.var.db;
   const assignment = await db.query.assignments.findFirst({ where: eq(assignments.id, id) });
-  if (!assignment || (assignment.isDataset && c.var.user!.role !== "teacher")) return c.json({ error: "not_found" }, 404);
+  if (!assignment) return c.json({ error: "not_found" }, 404);
   if (!assignment.languages.includes(body.language)) {
     return c.json({ error: "language_not_allowed", allowed: assignment.languages }, 400);
   }
@@ -216,9 +215,9 @@ submissionRoutes.get("/assignments/:id/submissions", returns(z.array(submissionL
 
   const assignment = await db.query.assignments.findFirst({
     where: eq(assignments.id, id),
-    columns: { id: true, isDataset: true },
+    columns: { id: true },
   });
-  if (!assignment || (assignment.isDataset && user.role !== "teacher")) return c.json({ error: "not_found" }, 404);
+  if (!assignment) return c.json({ error: "not_found" }, 404);
 
   const where =
     user.role === "teacher"

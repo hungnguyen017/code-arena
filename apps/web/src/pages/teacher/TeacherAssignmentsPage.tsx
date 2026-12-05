@@ -11,7 +11,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
-import { isDatasetAssignment } from "../../lib/experimentsApi";
 import { formatDateTime, listAssignments } from "../../lib/teacherApi";
 
 export function TeacherAssignmentsPage() {
@@ -73,7 +72,6 @@ export function TeacherAssignmentsPage() {
                     <Button asChild variant="link" className="h-auto p-0">
                       <Link to={`/assignments/${a.id}`}>{a.title}</Link>
                     </Button>
-                    {isDatasetAssignment(a) && <Badge variant="secondary" className="ml-2">Dữ liệu thực nghiệm</Badge>}
                   </TableCell>
                   <TableCell><LanguageBadges languages={a.languages} /></TableCell>
                   <TableCell>{formatDateTime(a.deadlineAt)}</TableCell>

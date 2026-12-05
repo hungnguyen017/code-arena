@@ -6,7 +6,6 @@ import { HTTPException } from "hono/http-exception";
 import { buildOpenApi, DOCS_HTML } from "./docs/openapi";
 import { startDueGradings } from "./grading/start";
 import { assignmentRoutes } from "./routes/assignments";
-import { experimentRoutes } from "./routes/experiments";
 import { gradingRoutes } from "./routes/grading";
 import { mock11Routes } from "./routes/mock11";
 import { settingsRoutes } from "./routes/settings";
@@ -37,7 +36,6 @@ app.route("/settings", settingsRoutes);
 // submissionRoutes defines full paths (/assignments/:id/submissions, /submissions/:id, ...).
 app.route("/", submissionRoutes);
 app.route("/", gradingRoutes);
-app.route("/experiments", experimentRoutes);
 app.route("/mock/1.1", mock11Routes);
 app.route("/assignments", assignmentRoutes);
 
@@ -61,4 +59,3 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env,
 export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;
 export { JudgeSubmissionWorkflow } from "./workflows/judge";
 export { GradeAssignmentWorkflow } from "./workflows/grade";
-export { ExperimentWorkflow } from "./workflows/experiment";
