@@ -67,6 +67,11 @@ redirected to stderr). Test case: input = JSON array of arguments (`[1, 2]`, `[[
 
 - **Languages**: each assignment allows a set of languages (`languages`, e.g. C++ and Python); students pick a language in the editor, the starter code
   is generated from the signature (`templateFor(signature, language)`), and each submission stores its own language.
+- **Starter code with editable regions** (optional, per language): the teacher writes the whole file (structs, helpers, pre-written code)
+  and marks the parts students may change with `// @student-begin` … `// @student-end` (`#` in Python). Outside those regions the editor is
+  locked, and the API rebuilds the code from the teacher's template + the student's regions (a submission that changed locked lines is
+  rejected with `invalid_starter_regions`). Metrics, AI grading and the Group 1.1 template only consider the student's lines.
+  Logic: `packages/shared/src/starter.ts`. Without a custom starter, the generated template is used and the whole file is editable.
 - **Upload**: besides typing in the editor, students can upload or drag-and-drop one source file (`.py`, `.cpp`/`.cc`/`.cxx`);
   the language is detected from the extension (must be allowed by the assignment), the file is loaded into the editor (≤ 100 000 chars),
   then "Chạy thử" / "Nộp bài" work as usual.

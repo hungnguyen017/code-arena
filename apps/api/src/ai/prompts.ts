@@ -68,6 +68,18 @@ export function renderMetrics(ctx: GradingContext): string {
   return out.join("\n");
 }
 
+function renderEditableRanges(ctx: GradingContext): string {
+  const ranges = ctx.submission.editableRanges?.filter((r) => r.to >= r.from);
+  if (!ctx.submission.editableRanges) return "";
+  const list = ranges?.length ? ranges.map((r) => (r.from === r.to ? `${r.from}` : `${r.from}–${r.to}`)).join(", ") : "(không có dòng nào)";
+  return [
+    "# Phần sinh viên tự viết",
+    `Bài làm bắt đầu từ khung code của giáo viên. Sinh viên CHỈ viết các dòng: ${list}. Mọi dòng còn lại là khung code do giáo viên cung cấp: KHÔNG chấm, KHÔNG khen/chê, KHÔNG tính vào công sức của sinh viên.`,
+    "Các câu hỏi vấn đáp (viva_questions) phải có target_lines nằm trọn trong các dòng của sinh viên, trừ khi báo cáo Nhóm 1.1 chỉ ra đoạn nghi vấn khác (khi đó theo matched_lines).",
+    "Thông số code (nếu có) chỉ tính trên phần sinh viên viết; số dòng trong style_issues là số dòng thật trong file.",
+  ].join("\n");
+}
+
 function renderOutputFormat(ctx: GradingContext): string {
   return [
     "# Định dạng kết quả",
@@ -101,6 +113,8 @@ export function buildUserMessage(ctx: GradingContext, plan: GradingPlan): string
     renderRubric(ctx),
     `# Bài làm của sinh viên (đã đánh số dòng)\n<student_code>\n${numberLines(ctx.submission.sourceCode)}\n</student_code>`,
   ];
+  const own = renderEditableRanges(ctx);
+  if (own) parts.push(own);
   if (plan === "B") parts.push(renderTests(ctx), renderMetrics(ctx));
   if (plan === "C") {
     parts.push(

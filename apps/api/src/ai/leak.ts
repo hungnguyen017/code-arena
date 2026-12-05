@@ -6,6 +6,8 @@
  * - long overlap with the reference solution (normalized token n-grams)
  */
 
+import { parseTemplate } from "@code-arena/shared";
+
 export const FENCE_RE = /```|~~~/;
 
 const CODE_START =
@@ -71,9 +73,18 @@ export function overlapTokens(text: string, refGrams: Set<string>, n = NGRAM): n
 
 export type Reference = { grams: Set<string>; tokenCount: number };
 
-export function buildReference(src: string | null, language: "cpp" | "python"): Reference | null {
+/** Drops lines of `src` that also appear in the locked (teacher) part of the starter template, so quoting teacher code is not a leak. */
+export function withoutStarterLines(src: string, starterCode: string | null | undefined): string {
+  if (!starterCode) return src;
+  const parsed = parseTemplate(starterCode);
+  if (!parsed.ok) return src;
+  const locked = new Set(parsed.value.locked.flat().map((l) => l.trim()).filter(Boolean));
+  return src.split(/\r?\n/).filter((l) => !locked.has(l.trim())).join("\n");
+}
+
+export function buildReference(src: string | null, language: "cpp" | "python", starterCode?: string | null): Reference | null {
   if (!src || !src.trim()) return null;
-  const tokens = tokenize(stripComments(src, language));
+  const tokens = tokenize(stripComments(withoutStarterLines(src, starterCode), language));
   if (tokens.length < NGRAM) return null;
   return { grams: ngramSet(tokens), tokenCount: tokens.length };
 }

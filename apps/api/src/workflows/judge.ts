@@ -1,8 +1,8 @@
-import { overallVerdict } from "@code-arena/shared";
+import { overallVerdict, type LineRange } from "@code-arena/shared";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { createDb } from "../db/client";
-import { computeMetrics } from "../metrics";
+import { computeStudentMetrics } from "../metrics";
 import { createRepositories, type Repositories } from "../repositories";
 import { createServices, type Services } from "../services";
 import {
@@ -128,7 +128,7 @@ export class JudgeSubmissionWorkflow extends WorkflowEntrypoint<Env, JudgeParams
   private async saveMetrics(repos: Repositories, submissionId: string): Promise<boolean> {
     const sub = await repos.submissions.findById(submissionId);
     if (!sub) return false;
-    const m = computeMetrics(sub.language, sub.sourceCode);
+    const m = computeStudentMetrics(sub.language, sub.sourceCode, sub.editableRanges as LineRange[] | null);
     await repos.submissions.upsertCodeMetrics(submissionId, {
       loc: m.loc,
       sloc: m.sloc,

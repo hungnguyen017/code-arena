@@ -1,4 +1,4 @@
-import { PLAN_BY_PROMPT, templateFor, type Language, type SimilarityScanRequest } from "@code-arena/shared";
+import { lockedOnly, PLAN_BY_PROMPT, templateFor, type Language, type SimilarityScanRequest, type StarterCode } from "@code-arena/shared";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { gradeSubmission, type GradeResult } from "../ai";
@@ -180,11 +180,12 @@ export class GradeAssignmentWorkflow extends WorkflowEntrypoint<Env, GradeParams
     if (existing) return { scanId: existing.id, ok: existing.status !== "failed" };
     const subs = await repos.submissions.findByIds(submissionIds);
     const signature = parseSignature(assignment.signature);
+    const starter = (assignment.starterCode as StarterCode | null)?.[language];
     const req: SimilarityScanRequest = {
       assignment_id: assignment.id,
       language,
       // Starter code the student received (Group 1.1 ignores matches with it).
-      template_code: signature ? templateFor(signature, language) : "",
+      template_code: starter ? lockedOnly(starter) : signature ? templateFor(signature, language) : "",
       submissions: subs.map((s) => ({ submission_id: s.id, student_id: s.studentId, source_code: s.sourceCode })),
     };
     const cfg = await services.settings.get("similarity");

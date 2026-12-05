@@ -219,6 +219,9 @@ export const codeMetricsSchema = z
   .meta({ id: "CodeMetrics" });
 export type CodeMetrics = z.infer<typeof codeMetricsSchema>;
 
+/** 1-based inclusive line range (see starter.ts LineRange); `from > to` = empty region. */
+export const lineRangeSchema = z.object({ from: z.int(), to: z.int() }).meta({ id: "LineRange" });
+
 export const submissionDetailSchema = z
   .object({
     id: z.string(),
@@ -226,6 +229,8 @@ export const submissionDetailSchema = z
     student: studentRefSchema,
     language: languageSchema,
     sourceCode: z.string(),
+    /** Lines the student wrote (editable regions of the teacher starter code); null = whole file is the student's. */
+    editableRanges: z.array(lineRangeSchema).nullable(),
     status: submissionStatusSchema,
     /** Overall verdict: AC if every test is AC; otherwise the verdict of the first failing test (CE takes priority). */
     verdict: verdictSchema.nullable(),

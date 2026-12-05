@@ -214,6 +214,19 @@ export function TeacherAssignmentPage() {
           <div className="max-h-120 overflow-auto rounded-md border bg-muted/40 p-3">
             <Markdown>{a.statementMd}</Markdown>
           </div>
+          {a.starterCode && Object.keys(a.starterCode).length > 0 && (
+            <div className="flex flex-col gap-2">
+              <h4 className="font-semibold">Khung code riêng</h4>
+              {a.languages.filter((l) => a.starterCode?.[l] !== undefined).map((l) => (
+                <details key={l} className="rounded-md border px-3 py-2">
+                  <summary className="cursor-pointer text-sm font-medium">
+                    {l === "cpp" ? "C++" : "Python"} <Badge variant="secondary" className="ml-2">Khung code riêng</Badge>
+                  </summary>
+                  <pre className="mt-2 overflow-auto rounded-md bg-muted p-3 font-mono text-[13px]">{a.starterCode![l]}</pre>
+                </details>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
