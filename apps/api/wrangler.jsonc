@@ -18,6 +18,14 @@
       "localConnectionString": "postgres://codearena:codearena@localhost:5433/codearena"
     }
   ],
+  // Chấm bài nộp bất đồng bộ (src/workflows/judge.ts). Instance id = submission id.
+  "workflows": [
+    {
+      "name": "judge-submission",
+      "binding": "JUDGE_WORKFLOW",
+      "class_name": "JudgeSubmissionWorkflow"
+    }
+  ],
   "vars": {
     // Origin người dùng truy cập (dev: Vite proxy). Dùng để tạo OAuth redirect URI.
     "APP_URL": "http://localhost:5180"
