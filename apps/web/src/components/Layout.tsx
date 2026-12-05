@@ -1,6 +1,9 @@
 import { NavLink, Navigate, Outlet } from "react-router";
 import { useAuth } from "../lib/auth";
 
+const navClass = ({ isActive }: { isActive: boolean }) =>
+  `rounded-md px-2.5 py-1.5 text-sm no-underline ${isActive ? "bg-slate-100 font-medium text-slate-900" : "text-slate-600 hover:bg-slate-50"}`;
+
 export function Layout() {
   const { me, loading, logout } = useAuth();
   if (loading) return null;
@@ -8,23 +11,23 @@ export function Layout() {
 
   return (
     <>
-      <header className="topbar">
+      <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">
         <strong>Code Arena</strong>
-        <nav className="nav">
-          <NavLink to="/" end>
+        <nav className="ml-4 flex gap-1">
+          <NavLink to="/" end className={navClass}>
             Bài tập
           </NavLink>
-          {me.role === "teacher" && <NavLink to="/settings">Cài đặt</NavLink>}
+          {me.role === "teacher" && <NavLink to="/settings" className={navClass}>Cài đặt</NavLink>}
         </nav>
-        <span className="spacer" />
-        {me.avatarUrl && <img className="avatar" src={me.avatarUrl} alt="" />}
+        <span className="flex-1" />
+        {me.avatarUrl && <img className="h-7 w-7 rounded-full" src={me.avatarUrl} alt="" />}
         <span>{me.name}</span>
         <span className="badge">{me.role === "teacher" ? "Giảng viên" : "Sinh viên"}</span>
-        <button className="link" onClick={logout}>
+        <button className="link text-sm" onClick={logout}>
           Đăng xuất
         </button>
       </header>
-      <main className="container">
+      <main className="mx-auto max-w-7xl p-6">
         <Outlet />
       </main>
     </>

@@ -23,7 +23,7 @@ export function SettingsPage() {
   return (
     <>
       <h2>Cài đặt</h2>
-      <div className="settings-grid">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(440px,1fr))] items-start gap-4">
         <LlmSection initial={settings.llm} onSaved={setSettings} />
         <SandboxSection initial={settings.sandbox} onSaved={setSettings} />
         <SimilaritySection initial={settings.similarity} onSaved={setSettings} />
@@ -78,10 +78,10 @@ function Section(props: {
   };
 
   return (
-    <section className="card settings-card">
+    <section className="card">
       <h3>{props.title}</h3>
       {props.description && <p className="muted small">{props.description}</p>}
-      <div className="form">{props.children}</div>
+      <div className="my-3 flex flex-col gap-3">{props.children}</div>
       <div className="actions">
         <button className="btn btn-primary" onClick={save} disabled={busy !== null}>
           {busy === "save" ? "Đang lưu…" : "Lưu"}
@@ -119,7 +119,7 @@ function SecretInput({ current, value, onChange }: { current: MaskedSecret; valu
             : `Đã đặt (${current.hint})`
           : "Chưa đặt";
   return (
-    <div className="secret">
+    <div className="flex flex-col gap-1">
       <input
         type="password"
         autoComplete="off"
@@ -129,7 +129,7 @@ function SecretInput({ current, value, onChange }: { current: MaskedSecret; valu
       />
       <span className="muted small">{state}</span>
       {current.set && current.source === "db" && value !== null && (
-        <button type="button" className="link small" onClick={() => onChange(null)}>
+        <button type="button" className="link small self-start" onClick={() => onChange(null)}>
           Xoá key
         </button>
       )}
@@ -295,7 +295,7 @@ function PlagiarismSection({ initial, onSaved }: { initial: PublicSettings["plag
       }}
     >
       <Field label="Gắn cờ khi risk_level là">
-        <div className="inline">
+        <div className="flex gap-4">
           {levels.map((l) => (
             <label key={l} className="checkbox">
               <input type="checkbox" checked={v.riskLevels.includes(l)} onChange={() => toggle(l)} />
