@@ -7,7 +7,7 @@ type GradeRow = typeof grades.$inferSelect;
 type RunRow = typeof gradingRuns.$inferSelect;
 export type RubricLite = { key: string; name: string; maxPoints: number }[];
 
-/** GradeView từ dòng grades + grading_runs. forTeacher=false → bỏ vivaQuestions và run. */
+/** GradeView from grades + grading_runs rows. forTeacher=false drops vivaQuestions and run. */
 export function buildGradeView(grade: GradeRow, run: RunRow, rubric: RubricLite, forTeacher: boolean): GradeView | null {
   const out = run.output as GradingOutput | null;
   if (!out) return null;
@@ -43,7 +43,7 @@ export function buildGradeView(grade: GradeRow, run: RunRow, rubric: RubricLite,
   return view;
 }
 
-/** GradeView (dạng GV) cho nhiều bài nộp, map theo submission id. */
+/** GradeView (teacher form) for multiple submissions, mapped by submission id. */
 export async function loadGradeViews(db: Db, submissionIds: string[], rubric: RubricLite) {
   const map = new Map<string, GradeView>();
   if (submissionIds.length === 0) return map;
@@ -59,7 +59,7 @@ export async function loadGradeViews(db: Db, submissionIds: string[], rubric: Ru
   return map;
 }
 
-/** GradeView cho trang chi tiết bài nộp theo vai trò. SV: null khi đang chờ GV duyệt. */
+/** GradeView for the submission detail page by role. Student: null while awaiting teacher approval. */
 export async function gradeViewForViewer(
   db: Db,
   submissionId: string,

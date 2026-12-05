@@ -21,7 +21,7 @@ export function GroundTruthDialog({
 }: {
   item: DatasetItem | null;
   assignment: DatasetAssignment | undefined;
-  /** Bài kế tiếp chưa có điểm chuẩn (không tính bài hiện tại). */
+  /** Next submission without a ground-truth score (excluding the current one). */
   nextItem: DatasetItem | null;
   onClose: () => void;
   onSaved: (it: DatasetItem) => void;

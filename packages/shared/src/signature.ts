@@ -1,17 +1,17 @@
 import { z } from "zod";
 
 /**
- * Bài tập kiểu "viết hàm" (giống LeetCode): giảng viên khai báo chữ ký hàm,
- * hệ thống tự gọi hàm với tham số của từng test và so sánh giá trị trả về.
+ * "Write a function" assignments (LeetCode style): the teacher declares the function signature,
+ * the system calls the function with each test's parameters and compares the return value.
  *
- * Định dạng test case:
- *   - input          = mảng JSON các đối số, theo thứ tự tham số. Vd `[1, 2]`, `[[1,-2,3], 2]`.
- *   - expectedOutput = giá trị JSON trả về. Vd `3`, `[3,1]`, `"abc"`, `true`.
- * Khi lưu, backend chuẩn hoá cả hai về dạng canonical (serializeValue) để so khớp chuỗi.
+ * Test case format:
+ *   - input          = JSON array of arguments, in parameter order. E.g. `[1, 2]`, `[[1,-2,3], 2]`.
+ *   - expectedOutput = JSON return value. E.g. `3`, `[3,1]`, `"abc"`, `true`.
+ * On save, the backend normalizes both to canonical form (serializeValue) for string comparison.
  *
- * Driver (do backend ghép vào sau code sinh viên) đọc stdin = input JSON, gọi hàm,
- * in kết quả bằng đúng quy tắc serializeValue. Mọi output khác của sinh viên (print/cout)
- * được chuyển sang stderr để không làm hỏng kết quả.
+ * The driver (appended by the backend after the student's code) reads stdin = JSON input, calls the function,
+ * and prints the result using exactly the serializeValue rules. All other student output (print/cout)
+ * is redirected to stderr so it does not corrupt the result.
  */
 
 export const valueTypeSchema = z.enum([
@@ -43,7 +43,7 @@ export const VALUE_TYPE_LABEL: Record<ValueType, string> = {
   "int[][]": "int[][] (ma trận số nguyên)",
 };
 
-/** Kiểu C++ tương ứng. */
+/** Corresponding C++ type. */
 export const CPP_TYPE: Record<ValueType, string> = {
   int: "int",
   long: "long long",
@@ -58,7 +58,7 @@ export const CPP_TYPE: Record<ValueType, string> = {
   "int[][]": "vector<vector<int>>",
 };
 
-/** Type hint Python tương ứng (chỉ để hiển thị trong code khung). */
+/** Corresponding Python type hint (only for display in the template code). */
 export const PY_TYPE: Record<ValueType, string> = {
   int: "int",
   long: "int",
@@ -88,12 +88,12 @@ export const functionSignatureSchema = z.object({
 });
 export type FunctionSignature = z.infer<typeof functionSignatureSchema>;
 
-// ---------- Kiểm tra + chuẩn hoá giá trị ----------
+// ---------- Value validation + normalization ----------
 
 const INT32_MIN = -2147483648;
 const INT32_MAX = 2147483647;
 
-/** Kiểm tra `v` (đã JSON.parse) có đúng kiểu không. Trả về thông báo lỗi hoặc null. */
+/** Check that `v` (already JSON.parsed) has the right type. Returns an error message or null. */
 export function checkValue(type: ValueType, v: unknown, path = "giá trị"): string | null {
   switch (type) {
     case "int":
@@ -120,15 +120,15 @@ export function checkValue(type: ValueType, v: unknown, path = "giá trị"): st
   }
 }
 
-/** Escape chuỗi giống JSON.stringify (driver Python/C++ phải in y hệt). */
+/** Escape a string like JSON.stringify (the Python/C++ drivers must print identically). */
 function quote(s: string): string {
   return JSON.stringify(s);
 }
 
 /**
- * Chuẩn hoá giá trị thành chuỗi canonical: JSON không khoảng trắng; double in 6 chữ số thập phân
- * (vd 2.5 → `2.500000`, -0 → `0.000000`); bool `true`/`false`; chuỗi escape như JSON.stringify.
- * `v` phải đã qua checkValue.
+ * Normalize a value to a canonical string: JSON without whitespace; doubles printed with 6 decimal places
+ * (e.g. 2.5 → `2.500000`, -0 → `0.000000`); bool `true`/`false`; strings escaped like JSON.stringify.
+ * `v` must already have passed checkValue.
  */
 export function serializeValue(type: ValueType, v: unknown): string {
   switch (type) {
@@ -150,7 +150,7 @@ export function serializeValue(type: ValueType, v: unknown): string {
   }
 }
 
-/** Chuẩn hoá đối số đầu vào: như serializeValue nhưng double giữ nguyên độ chính xác (JSON số ngắn nhất). */
+/** Normalize an input argument: like serializeValue but doubles keep full precision (shortest JSON number). */
 export function serializeArg(type: ValueType, v: unknown): string {
   if (type === "double") return JSON.stringify(Object.is(v, -0) ? 0 : v);
   if (type.endsWith("[]")) {
@@ -162,7 +162,7 @@ export function serializeArg(type: ValueType, v: unknown): string {
 
 export type ParsedTest = { ok: true; input: string; expectedOutput: string } | { ok: false; error: string };
 
-/** Kiểm tra + chuẩn hoá một test case theo chữ ký hàm. */
+/** Validate + normalize a test case against the function signature. */
 export function normalizeTestCase(sig: FunctionSignature, input: string, expectedOutput: string): ParsedTest {
   let args: unknown;
   try {
@@ -193,7 +193,7 @@ export function normalizeTestCase(sig: FunctionSignature, input: string, expecte
   };
 }
 
-/** Hiển thị lời gọi: `solve(1, 2)` hoặc `twoSum(nums = [1,2,3], k = 3)` khi nhiều tham số. Input lỗi → trả nguyên input. */
+/** Display the call: `solve(1, 2)` or `twoSum(nums = [1,2,3], k = 3)` with multiple parameters. Invalid input → return the input unchanged. */
 export function formatCall(sig: FunctionSignature, input: string, maxLen = 200): string {
   let args: unknown[];
   try {
@@ -211,7 +211,7 @@ export function formatCall(sig: FunctionSignature, input: string, maxLen = 200):
   return call.length > maxLen ? `${call.slice(0, maxLen - 1)}…` : call;
 }
 
-/** Input kiểu LeetCode: `a = 1, b = 2` / `nums = [2,7,11,15], target = 9`. Input lỗi → trả nguyên input. */
+/** LeetCode-style input: `a = 1, b = 2` / `nums = [2,7,11,15], target = 9`. Invalid input → return the input unchanged. */
 export function formatInput(sig: FunctionSignature, input: string, maxLen = 2000): string {
   let args: unknown[];
   try {
@@ -225,7 +225,7 @@ export function formatInput(sig: FunctionSignature, input: string, maxLen = 2000
   return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
 }
 
-/** Code khung mặc định cho sinh viên. */
+/** Default template code for students. */
 export function templateFor(sig: FunctionSignature, language: "cpp" | "python"): string {
   if (language === "python") {
     const params = sig.params.map((p) => `${p.name}: ${PY_TYPE[p.type]}`).join(", ");
@@ -237,7 +237,7 @@ export function templateFor(sig: FunctionSignature, language: "cpp" | "python"):
   return `#include <bits/stdc++.h>\nusing namespace std;\n\n${CPP_TYPE[sig.returnType]} ${sig.functionName}(${params}) {\n    // Viết code ở đây\n}\n`;
 }
 
-/** Chữ ký dạng một dòng để hiển thị trong đề / prompt AI. */
+/** One-line signature for display in the problem / AI prompt. */
 export function signatureLine(sig: FunctionSignature, language: "cpp" | "python"): string {
   if (language === "python") {
     return `def ${sig.functionName}(${sig.params.map((p) => `${p.name}: ${PY_TYPE[p.type]}`).join(", ")}) -> ${PY_TYPE[sig.returnType]}`;

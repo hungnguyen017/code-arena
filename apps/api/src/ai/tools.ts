@@ -3,8 +3,8 @@ import type { ToolSpec } from "./llm";
 import { codeLineCount } from "./prompts";
 
 /**
- * 3 tool cho plan C (đề bài mục 3.3). Không có tham số: dữ liệu lấy từ GradingContext,
- * thực thi cục bộ trong harness — model buộc phải "đọc" dữ liệu thật trước khi kết luận.
+ * 3 tools for plan C (spec section 3.3). No parameters: data comes from GradingContext,
+ * executed locally in the harness, so the model must "read" real data before concluding.
  */
 
 export const TOOL_NAMES = ["xem_ket_qua_chay_test", "xem_thong_so_code", "lay_bao_cao_tu_nhom_1_1"] as const;

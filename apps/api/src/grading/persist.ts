@@ -5,8 +5,8 @@ import type { Db } from "../db/client";
 import { grades, gradingRuns, similarityResults, similarityScans, submissions } from "../db/schema";
 
 /**
- * Lưu kết quả quét 'done' của Nhóm 1.1 (idempotent: ghi đè theo (scan, submission)).
- * Bỏ qua submission_id lạ (không thuộc bài tập). Trả về số dòng đã lưu.
+ * Saves the Group 1.1 'done' scan result (idempotent: overwrites by (scan, submission)).
+ * Skips unknown submission_ids (not part of the assignment). Returns the number of rows saved.
  */
 export async function saveSimilarityResults(
   db: Db,
@@ -39,7 +39,7 @@ export async function saveSimilarityResults(
       riskLevel: r.risk_level,
       reportUrl: r.report_url || null,
     }));
-  // Trùng submission_id trong cùng response → giữ dòng cuối.
+  // Duplicate submission_id in the same response: keep the last row.
   const unique = [...new Map(rows.map((r) => [r.submissionId, r])).values()];
 
   await db.transaction(async (tx) => {
@@ -56,14 +56,14 @@ export async function saveSimilarityResults(
 export type RunMeta = { plan: GradingPlan; promptVersion: PromptVersion; model: string };
 
 /**
- * Ghi một lần chấm vào grading_runs (luôn ghi, kể cả khi thất bại) và — nếu có output — cập nhật grades.
+ * Records one grading run in grading_runs (always, even on failure) and, if there is output, updates grades.
  *
- * Khi lỗi: output = null, total_score = null, self_check_log có thêm phần tử `{ error }` ở cuối
- * (output có thể vẫn có kèm error khi self-check còn sai sau khi hết lượt → vẫn lưu điểm, chờ GV duyệt).
- * plagiarism_flag trong output được đặt bằng `flagged` (luật của code quyết định; plan A/B không thấy dữ liệu Nhóm 1.1).
+ * On error: output = null, total_score = null, self_check_log gets a trailing `{ error }` element
+ * (output may still accompany an error when self-check is still wrong after running out of turns: the score is saved, awaiting teacher approval).
+ * plagiarism_flag in the output is set from `flagged` (decided by code rules; plans A/B do not see Group 1.1 data).
  *
- * Chấm lại: grades bị thay bằng điểm AI mới (review_status tính lại, teacher_score xoá),
- * chỉ giữ teacher_note của GV.
+ * Regrade: grades are replaced with the new AI score (review_status recomputed, teacher_score cleared),
+ * keeping only the teacher's teacher_note.
  */
 export async function recordGrading(
   db: Db,

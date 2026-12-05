@@ -32,7 +32,7 @@ function TypeSelect({ value, onChange, id, label }: { value: ValueType; onChange
   );
 }
 
-/** Card khai báo chữ ký hàm sinh viên cần viết. */
+/** Card for declaring the function signature students must write. */
 export function SignatureEditor({
   value, languages, onChange,
 }: {

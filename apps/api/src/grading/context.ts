@@ -7,18 +7,18 @@ import { loadRubric, plagiarismRuleFor, toSimilarityResult } from "./queries";
 
 export type SimilaritySource =
   /**
-   * Kết quả của một lần quét cụ thể: batchId = similarity_scans.batch_id (một scan / ngôn ngữ, lấy scan 'done'
-   * chứa bài nộp này). null = chấm không có dữ liệu trùng lặp.
+   * Result of one specific scan: batchId = similarity_scans.batch_id (one scan per language, taking the 'done' scan
+   * that contains this submission). null = grade without duplicate-detection data.
    */
   | { batchId: string | null }
-  /** Kết quả mới nhất có cho bài nộp này (tiện cho CLI thực nghiệm). */
+  /** Latest result available for this submission (convenient for the experiment CLI). */
   | "latest";
 
 export class GradingContextError extends Error {}
 
 /**
- * Dựng GradingContext cho một bài nộp từ DB (bài tập, rubric, mã nguồn, kết quả test, chỉ số code, trùng lặp).
- * Dùng chung cho workflow chấm chính thức và CLI thực nghiệm.
+ * Builds the GradingContext for a submission from the DB (assignment, rubric, source code, test results, code metrics, similarity).
+ * Shared by the official grading workflow and the experiment CLI.
  */
 export async function buildGradingContext(
   db: Db,
@@ -92,7 +92,7 @@ export async function buildGradingContext(
       code: assignment.code,
       title: assignment.title,
       statementMd: assignment.statementMd,
-      // Ngôn ngữ của bài nộp (bài tập có thể cho chọn nhiều ngôn ngữ).
+      // Submission language (an assignment may allow several languages).
       language: sub.language,
       referenceSolution: assignment.referenceSolution,
       signature: parseSignature(assignment.signature),

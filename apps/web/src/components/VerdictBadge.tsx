@@ -21,7 +21,7 @@ const TONE: Record<Verdict, string> = {
   CE: "bg-zinc-200 text-zinc-700",
 };
 
-/** Verdict tổng / từng test. `short` chỉ hiện mã (AC, WA…). */
+/** Overall / per-test verdict. `short` shows only the code (AC, WA...). */
 export function VerdictBadge({ verdict, short = false, className }: { verdict: Verdict; short?: boolean; className?: string }) {
   return (
     <Badge variant="outline" title={LABEL[verdict]} className={cn("border-transparent font-semibold", TONE[verdict], className)}>
@@ -30,7 +30,7 @@ export function VerdictBadge({ verdict, short = false, className }: { verdict: V
   );
 }
 
-/** Trạng thái bài nộp: chờ / đang chạy / lỗi hệ thống, hoặc verdict khi đã chấm. */
+/** Submission status: pending / running / system error, or the verdict once judged. */
 export function SubmissionStatusBadge({
   status,
   verdict,

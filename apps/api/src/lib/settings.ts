@@ -13,8 +13,8 @@ import { settings } from "../db/schema";
 import { decryptSecret, encryptSecret, isEncrypted } from "./secrets";
 
 /**
- * Bí mật lấy từ biến môi trường khi DB chưa có (tiện cho dev / bootstrap).
- * Giá trị trong Settings luôn được ưu tiên.
+ * Secrets come from environment variables when the DB has none (handy for dev / bootstrap).
+ * Values in Settings always take precedence.
  */
 function envSecretFallback(env: Env, section: SettingsSection, field: string): string {
   if (section === "sandbox" && field === "apiKey") return env.ONLINECOMPILER_API_KEY ?? "";
@@ -29,7 +29,7 @@ async function readRaw(db: Db, section: SettingsSection): Promise<Record<string,
   return (row?.value as Record<string, unknown> | undefined) ?? {};
 }
 
-/** Đọc một nhóm cấu hình, đã giải mã bí mật, đã ghép với giá trị mặc định. */
+/** Reads one settings group, with secrets decrypted and merged with defaults. */
 export async function getSettings<K extends SettingsSection>(
   db: Db,
   env: Env,
@@ -41,13 +41,13 @@ export async function getSettings<K extends SettingsSection>(
     const v = raw[field];
     merged[field] = isEncrypted(v)
       ? await decryptSecret(v, env.SETTINGS_ENC_KEY).catch(() => {
-          // SETTINGS_ENC_KEY đã đổi → không đọc được key cũ; coi như chưa đặt để nhập lại.
+          // SETTINGS_ENC_KEY changed: the old key cannot be read; treat as unset so it can be re-entered.
           console.warn(`cannot decrypt settings.${section}.${field}`);
           return "";
         })
       : envSecretFallback(env, section, field);
   }
-  // Dữ liệu cũ thiếu/sai trường → quay về mặc định thay vì làm hỏng request.
+  // Old data with missing/invalid fields: fall back to defaults instead of breaking the request.
   const parsed = settingsSchemas[section].safeParse(merged);
   return (parsed.success ? parsed.data : settingsDefaults[section]) as SettingsValues[K];
 }
@@ -57,7 +57,7 @@ function mask(secret: string, source: "db" | "env"): MaskedSecret {
   return { set: true, hint: secret.length > 8 ? `…${secret.slice(-4)}` : "…", source };
 }
 
-/** Toàn bộ cấu hình cho màn hình Settings — bí mật đã che. */
+/** All settings for the Settings screen, with secrets masked. */
 export async function getPublicSettings(db: Db, env: Env): Promise<PublicSettings> {
   const out: Record<string, unknown> = {};
   for (const section of Object.keys(settingsSchemas) as SettingsSection[]) {
@@ -73,8 +73,8 @@ export async function getPublicSettings(db: Db, env: Env): Promise<PublicSetting
 }
 
 /**
- * Lưu một nhóm. `update` đã được validate bằng settingsUpdateSchema:
- * trường bí mật undefined = giữ nguyên, null/"" = xoá, chuỗi = đặt mới.
+ * Saves one group. `update` has been validated by settingsUpdateSchema:
+ * undefined secret field = keep, null/"" = delete, string = set new.
  */
 export async function saveSettings(
   db: Db,
@@ -95,7 +95,7 @@ export async function saveSettings(
     } else if (typeof value === "string" && value.trim() !== "") {
       next[field] = await encryptSecret(value.trim(), env.SETTINGS_ENC_KEY);
     }
-    // null hoặc "" → không ghi = xoá
+    // null or "": do not write = delete
   }
   const hasSecret = (secretFields[section] as readonly string[]).length > 0;
   await db

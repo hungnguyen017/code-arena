@@ -1,4 +1,4 @@
-// Kiểm tra nhanh computeMetrics (không cần framework test). Chạy bằng esbuild + node, xem lệnh trong báo cáo.
+// Quick check of computeMetrics (no test framework needed). Run with esbuild + node.
 import { computeMetrics } from "../src/metrics/index";
 import type { CodeMetrics, Language } from "@code-arena/shared";
 

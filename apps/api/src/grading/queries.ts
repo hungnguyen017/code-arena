@@ -10,9 +10,9 @@ import type { Db } from "../db/client";
 import { assignmentSettings, rubricCriteria, similarityResults, similarityScans, submissions, users } from "../db/schema";
 
 /**
- * Bài nộp mới nhất (mọi trạng thái) của từng SV trong một bài tập.
- * Chấm điểm chỉ dùng các bài có status 'judged' — nếu bài mới nhất đang chạy/lỗi thì SV đó chưa được chấm
- * (không lùi về bài cũ hơn, để bảng điểm luôn khớp với bài nộp mới nhất).
+ * Latest submission (any status) of each student in an assignment.
+ * Grading only uses submissions with status 'judged'. If the latest one is running/failed, that student is not graded yet
+ * (no fallback to older submissions, so the gradebook always matches the latest submission).
  */
 export async function latestSubmissions(db: Db, assignmentId: string) {
   return db
@@ -50,7 +50,7 @@ export async function loadRubric(db: Db, assignmentId: string) {
 }
 
 /**
- * Các scan của lần quét gần nhất (một scan / ngôn ngữ, chung batch_id). Rỗng nếu chưa quét.
+ * Scans of the most recent scan run (one scan per language, sharing batch_id). Empty if never scanned.
  */
 export async function latestScanBatch(db: Db, assignmentId: string) {
   const [last] = await db
@@ -70,9 +70,9 @@ export async function latestScanBatch(db: Db, assignmentId: string) {
 const SCAN_STATUS_RANK: Record<string, number> = { failed: 4, timeout: 3, processing: 2, done: 1 };
 
 /**
- * Tóm tắt nhiều scan (một lần quét, nhiều ngôn ngữ) thành một trạng thái:
- * status = tệ nhất (failed > timeout > processing > done), requestedAt = sớm nhất,
- * completedAt = muộn nhất (null nếu còn scan chưa xong).
+ * Summarizes multiple scans (one run, several languages) into one status:
+ * status = worst (failed > timeout > processing > done), requestedAt = earliest,
+ * completedAt = latest (null if any scan is unfinished).
  */
 export function summarizeScans(scans: { status: string; requestedAt: Date; completedAt: Date | null }[]) {
   if (scans.length === 0) return null;
@@ -86,7 +86,7 @@ export function summarizeScans(scans: { status: string; requestedAt: Date; compl
 
 export type PlagiarismRule = Pick<SettingsValues["plagiarism"], "riskLevels" | "minSimilarity">;
 
-/** Luật gắn cờ: assignment_settings.plagiarism_rule (nếu hợp lệ) ghép lên Settings → plagiarism. */
+/** Flag rule: assignment_settings.plagiarism_rule (if valid) merged over Settings -> plagiarism. */
 export async function plagiarismRuleFor(
   db: Db,
   assignmentId: string,
@@ -103,7 +103,7 @@ export async function plagiarismRuleFor(
 
 type SimilarityRow = typeof similarityResults.$inferSelect;
 
-/** Chuyển một dòng similarity_results về dạng API Nhóm 1.1. */
+/** Converts a similarity_results row to the Group 1.1 API shape. */
 export function toSimilarityResult(r: SimilarityRow, studentId: string): SimilarityResult {
   return {
     submission_id: r.submissionId,
@@ -117,7 +117,7 @@ export function toSimilarityResult(r: SimilarityRow, studentId: string): Similar
   };
 }
 
-/** Kết quả trùng lặp của các bài nộp trong các scan cho trước (vd một lần quét, mỗi ngôn ngữ một scan; map theo submission id). */
+/** Similarity results of submissions in the given scans (e.g. one run, one scan per language; mapped by submission id). */
 export async function similarityByScans(db: Db, scanIds: string[], submissionIds: string[]) {
   if (submissionIds.length === 0 || scanIds.length === 0) return new Map<string, SimilarityRow>();
   const rows = await db

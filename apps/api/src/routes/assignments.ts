@@ -35,7 +35,7 @@ function isUniqueViolation(err: unknown): boolean {
 
 async function loadDetail(db: Db, id: string, teacher: boolean): Promise<AssignmentDetail | null> {
   const [a] = await db.select().from(assignments).where(eq(assignments.id, id)).limit(1);
-  // Bài tập thuộc bộ dữ liệu thực nghiệm: SV không thấy.
+  // Assignment belongs to an experiment dataset: students cannot see it.
   if (!a || (a.isDataset && !teacher)) return null;
   const [tests, rubric] = await Promise.all([
     db.select().from(testCases).where(eq(testCases.assignmentId, id)).orderBy(testCases.ord),
@@ -48,7 +48,7 @@ async function loadDetail(db: Db, id: string, teacher: boolean): Promise<Assignm
     title: a.title,
     statementMd: a.statementMd,
     languages: a.languages,
-    // null = bài cũ kiểu stdin/stdout (không còn chấm được) — xem LEGACY_ASSIGNMENT_MESSAGE.
+    // null = legacy stdin/stdout assignment (can no longer be graded); see LEGACY_ASSIGNMENT_MESSAGE.
     signature: parseSignature(a.signature) as FunctionSignature,
     referenceSolution: teacher ? a.referenceSolution : null,
     timeLimitMs: a.timeLimitMs,
@@ -76,7 +76,7 @@ async function loadDetail(db: Db, id: string, teacher: boolean): Promise<Assignm
   };
 }
 
-assignmentRoutes.get("/", returns(z.array(assignmentSummarySchema), { summary: "Danh sách bài tập" }), async (c) => {
+assignmentRoutes.get("/", returns(z.array(assignmentSummarySchema), { summary: "List assignments" }), async (c) => {
   const db = c.var.db;
   const user = c.var.user!;
   const teacher = user.role === "teacher";
@@ -133,7 +133,7 @@ assignmentRoutes.get("/", returns(z.array(assignmentSummarySchema), { summary: "
   );
 });
 
-assignmentRoutes.post("/", returns(assignmentDetailSchema, { status: 201, summary: "Tạo bài tập (GV)" }), requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
+assignmentRoutes.post("/", returns(assignmentDetailSchema, { status: 201, summary: "Create assignment (teacher)" }), requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
   const body = c.req.valid("json");
   const norm = normalizeInput(body);
   if (!norm.ok) return c.json({ error: "invalid_tests", messages: norm.messages }, 400);
@@ -161,8 +161,8 @@ assignmentRoutes.post("/", returns(assignmentDetailSchema, { status: 201, summar
 });
 
 /**
- * Chuẩn hoá test case về dạng canonical (input = mảng JSON đối số, expected = serializeValue)
- * để so khớp chuỗi với output của driver. Schema đã validate; lỗi ở đây → 400 kèm thông báo từng test.
+ * Normalizes test cases to canonical form (input = JSON array of arguments, expected = serializeValue)
+ * for string comparison with driver output. Schema already validated; errors here -> 400 with per-test messages.
  */
 function normalizeInput(input: AssignmentInput): { ok: true; input: AssignmentInput } | { ok: false; messages: string[] } {
   const messages: string[] = [];
@@ -183,7 +183,7 @@ function assignmentFields(input: AssignmentInput) {
     code: input.code,
     title: input.title,
     statementMd: input.statementMd,
-    // Giữ thứ tự GV chọn (ngôn ngữ đầu = mặc định trong editor). Code khung luôn = templateFor(signature, language).
+    // Keep the teacher's order (first language = editor default). Starter code is always templateFor(signature, language).
     languages: input.languages,
     signature: input.signature,
     referenceSolution: input.referenceSolution,
@@ -211,7 +211,7 @@ const rubricRow = (assignmentId: string, r: AssignmentInput["rubric"][number], o
   maxPoints: r.maxPoints,
 });
 
-assignmentRoutes.get("/:id", returns(assignmentDetailSchema, { summary: "Chi tiết bài tập" }), async (c) => {
+assignmentRoutes.get("/:id", returns(assignmentDetailSchema, { summary: "Assignment detail" }), async (c) => {
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
   const detail = await loadDetail(c.var.db, id, c.var.user!.role === "teacher");
@@ -219,7 +219,7 @@ assignmentRoutes.get("/:id", returns(assignmentDetailSchema, { summary: "Chi ti�
   return c.json(detail);
 });
 
-assignmentRoutes.put("/:id", returns(assignmentDetailSchema, { summary: "Sửa bài tập (GV)" }), requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
+assignmentRoutes.put("/:id", returns(assignmentDetailSchema, { summary: "Update assignment (teacher)" }), requireTeacher, jsonBody(assignmentInputSchema), async (c) => {
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -274,7 +274,7 @@ assignmentRoutes.put("/:id", returns(assignmentDetailSchema, { summary: "Sửa b
   return c.json(await loadDetail(db, id, true));
 });
 
-assignmentRoutes.delete("/:id", returns(okSchema, { summary: "Xoá bài tập (GV)" }), requireTeacher, async (c) => {
+assignmentRoutes.delete("/:id", returns(okSchema, { summary: "Delete assignment (teacher)" }), requireTeacher, async (c) => {
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "not_found" }, 404);
   await c.var.db.delete(assignments).where(eq(assignments.id, id));

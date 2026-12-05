@@ -2,14 +2,14 @@ import type { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 
 /**
- * OpenAPI sinh tự động từ các route đã đăng ký (hono-openapi): đường dẫn, method, tham số,
- * body (từ validator jsonBody). Nhóm (tag) lấy theo đoạn đầu của đường dẫn.
+ * OpenAPI is generated automatically from registered routes (hono-openapi): paths, methods, parameters,
+ * body (from the jsonBody validator). Tags are taken from the first path segment.
  */
 export async function buildOpenApi<A extends Hono<any, any, any>>(app: A) {
   const spec = await generateSpecs(app, {
     includeEmptyPaths: true,
     exclude: ["/api/docs", "/api/openapi.json"],
-    documentation: { info: { title: "Code Arena API", version: "1.0.0", description: "Tự sinh từ các route của API." } },
+    documentation: { info: { title: "Code Arena API", version: "1.0.0", description: "Auto-generated from the API routes." } },
   });
   for (const [path, item] of Object.entries(spec.paths ?? {})) {
     const tag = path.split("/")[2] ?? "api";

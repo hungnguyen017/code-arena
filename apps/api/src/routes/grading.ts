@@ -38,14 +38,14 @@ gradingRoutes.use("/assignments/:id/grading", requireTeacher);
 gradingRoutes.use("/assignments/:id/gradebook", requireTeacher);
 gradingRoutes.use("/grades/*", requireTeacher);
 
-/** GV kích hoạt chấm (Nhóm 1.1 + AI). 409 nếu đang chấm. */
-gradingRoutes.post("/assignments/:id/grade", returns(instanceIdSchema, { status: 202, summary: "Bắt đầu chấm bài tập" }), async (c) => {
+/** Teacher triggers grading (Group 1.1 + AI). 409 if grading is already running. */
+gradingRoutes.post("/assignments/:id/grade", returns(instanceIdSchema, { status: 202, summary: "Start grading an assignment" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
   const a = await db.query.assignments.findFirst({ where: eq(assignments.id, id), columns: { id: true, isDataset: true } });
   if (!a) return c.json({ error: "not_found" }, 404);
-  // Bộ dữ liệu thực nghiệm: chỉ chấm qua /api/experiments (không ghi bảng grades).
+  // Experiment datasets: graded only via /api/experiments (does not write the grades table).
   if (a.isDataset) return c.json({ error: "dataset_assignment" }, 400);
   const r = await startGrading(db, c.env, id, "any");
   if (r.ok) return c.json({ instanceId: r.instanceId }, 202);
@@ -53,8 +53,8 @@ gradingRoutes.post("/assignments/:id/grade", returns(instanceIdSchema, { status:
   return c.json({ error: "start_failed", message: r.message }, 500);
 });
 
-/** Tiến độ chấm. */
-gradingRoutes.get("/assignments/:id/grading", returns(assignmentGradingStateSchema, { summary: "Tiến độ chấm" }), async (c) => {
+/** Grading progress. */
+gradingRoutes.get("/assignments/:id/grading", returns(assignmentGradingStateSchema, { summary: "Grading progress" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -65,7 +65,7 @@ gradingRoutes.get("/assignments/:id/grading", returns(assignmentGradingStateSche
   const graded = judgedIds.length
     ? ((await db.select({ n: count() }).from(grades).where(inArray(grades.submissionId, judgedIds)))[0]?.n ?? 0)
     : 0;
-  // Lần quét gần nhất có thể gồm nhiều scan (mỗi ngôn ngữ một scan) → tóm tắt thành một trạng thái.
+  // The latest scan run may contain several scans (one per language): summarize into one status.
   const scans = await latestScanBatch(db, id);
   return c.json<AssignmentGradingState>({
     gradingStatus: a.gradingStatus,
@@ -75,8 +75,8 @@ gradingRoutes.get("/assignments/:id/grading", returns(assignmentGradingStateSche
   });
 });
 
-/** Bảng điểm: bài nộp mới nhất của mỗi SV, trùng lặp (lần quét gần nhất), điểm. Sắp theo tên SV. */
-gradingRoutes.get("/assignments/:id/gradebook", returns(z.array(gradebookRowSchema), { summary: "Bảng điểm" }), async (c) => {
+/** Gradebook: latest submission of each student, similarity (latest scan run), score. Sorted by student name. */
+gradingRoutes.get("/assignments/:id/gradebook", returns(z.array(gradebookRowSchema), { summary: "Gradebook" }), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
   const db = c.var.db;
@@ -124,8 +124,8 @@ gradingRoutes.get("/assignments/:id/gradebook", returns(z.array(gradebookRowSche
   return c.json(rows);
 });
 
-/** GV duyệt hoặc sửa điểm. */
-gradingRoutes.patch("/grades/:submissionId", returns(gradeViewSchema, { summary: "Duyệt hoặc sửa điểm" }), jsonBody(gradeUpdateInputSchema), async (c) => {
+/** Teacher approves or edits the score. */
+gradingRoutes.patch("/grades/:submissionId", returns(gradeViewSchema, { summary: "Approve or edit grade" }), jsonBody(gradeUpdateInputSchema), async (c) => {
   const submissionId = c.req.param("submissionId");
   if (!isUuid(submissionId)) return c.json({ error: "not_found" }, 404);
   const body = c.req.valid("json");
@@ -140,7 +140,7 @@ gradingRoutes.patch("/grades/:submissionId", returns(gradeViewSchema, { summary:
   const db = c.var.db;
   const set: Partial<typeof grades.$inferInsert> = { updatedAt: new Date() };
   if (input.action === "approve") {
-    // Duyệt = chấp nhận điểm AI.
+    // Approve = accept the AI score.
     set.reviewStatus = "approved";
     set.teacherScore = null;
   } else {

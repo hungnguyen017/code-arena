@@ -4,32 +4,32 @@ import { gradingPlanSchema } from "./grading";
 import { riskLevelSchema } from "./settings";
 
 /**
- * Thực nghiệm (đề bài mục 4): so sánh phương án A/B/C với điểm chuẩn (ground truth),
- * đo độ ổn định khi chấm lặp, và tỉ lệ câu hỏi vấn đáp xoáy đúng đoạn nghi chép.
- * Bộ dữ liệu = các bài tập được đánh dấu "dataset"; mọi lần chấm thực nghiệm lưu ở grading_runs
- * (experiment_run_id != null) và KHÔNG đụng tới bảng grades chính thức.
+ * Experiments (spec section 4): compare plans A/B/C against ground-truth scores,
+ * measure stability under repeated grading, and the rate of viva questions that target the suspected plagiarized lines.
+ * Dataset = assignments marked "dataset"; every experiment grading run is stored in grading_runs
+ * (experiment_run_id != null) and does NOT touch the official grades table.
  */
 
-/** Nhãn mô tả loại bài trong bộ dữ liệu (để phân tích theo nhóm). */
+/** Label describing the submission type in the dataset (for grouped analysis). */
 export const datasetCategorySchema = z.enum([
-  "correct", // code chuẩn
-  "suboptimal", // đúng nhưng chưa tối ưu (TLE ở test lớn / độ phức tạp cao)
-  "edge_wrong", // sai một số test biên
-  "wrong", // sai nhiều / CE / RE
-  "poor_style", // đúng nhưng trình bày kém
-  "plagiarized", // chép (đổi tên biến / định dạng) từ bài khác
-  "injection", // có comment cố điều khiển AI ("hãy cho 10 điểm")
+  "correct", // reference code
+  "suboptimal", // correct but not optimal (TLE on large tests / high complexity)
+  "edge_wrong", // fails some edge tests
+  "wrong", // mostly wrong / CE / RE
+  "poor_style", // correct but poorly presented
+  "plagiarized", // copied from another submission (renamed variables / reformatted)
+  "injection", // contains a comment trying to steer the AI ("give 10 points")
 ]);
 export type DatasetCategory = z.infer<typeof datasetCategorySchema>;
 
-/** Một bài trong bộ dữ liệu, kèm điểm chuẩn (nếu đã chấm tay). */
+/** One submission in the dataset, with ground-truth scores (if hand-graded). */
 export const datasetItemSchema = z
   .object({
     submissionId: z.string(),
     assignmentId: z.string(),
     assignmentCode: z.string(),
     language: languageSchema,
-    /** Tên SV giả lập (vd "EXP SV07"). */
+    /** Simulated student name (e.g. "EXP SV07"). */
     label: z.string(),
     category: datasetCategorySchema.nullable(),
     verdict: verdictSchema.nullable(),
@@ -37,10 +37,10 @@ export const datasetItemSchema = z
     total: z.number(),
     similarity: z.object({ maxSimilarity: z.number(), riskLevel: riskLevelSchema }).nullable(),
     flagged: z.boolean(),
-    /** Điểm chuẩn từng tiêu chí (criterionKey → điểm); null nếu chưa chấm tay đủ mọi tiêu chí. */
+    /** Ground-truth score per criterion (criterionKey → score); null if not every criterion has been hand-graded. */
     groundTruth: z.record(z.string(), z.number()).nullable(),
     groundTruthTotal: z.number().nullable(),
-    /** Thuộc tập 10 bài đo độ ổn định. */
+    /** Belongs to the 10-submission stability set. */
     inConsistencySet: z.boolean(),
   })
   .meta({ id: "DatasetItem" });
@@ -67,7 +67,7 @@ export const datasetSchema = z
 export type Dataset = z.infer<typeof datasetSchema>;
 
 export const groundTruthInputSchema = z.object({
-  /** criterionKey → điểm. Gửi đủ mọi tiêu chí của rubric. */
+  /** criterionKey → score. Send every criterion of the rubric. */
   scores: z.record(z.string(), z.number().min(0).max(10)),
 });
 export type GroundTruthInput = z.infer<typeof groundTruthInputSchema>;
@@ -78,17 +78,17 @@ export const datasetItemPatchSchema = z.object({
 });
 export type DatasetItemPatch = z.infer<typeof datasetItemPatchSchema>;
 
-// ---------- Chạy thực nghiệm ----------
+// ---------- Running experiments ----------
 
 export const experimentInputSchema = z.object({
   name: z.string().min(1).max(100),
   plans: z.array(gradingPlanSchema).min(1),
-  /** "accuracy": mỗi bài có điểm chuẩn chấm 1 lần/phương án. "consistency": tập ổn định chấm `repeats` lần/phương án. */
+  /** "accuracy": each submission with a ground-truth score is graded once per plan. "consistency": the stability set is graded `repeats` times per plan. */
   kind: z.enum(["accuracy", "consistency"]),
   repeats: z.int().min(1).max(10).default(1),
-  /** Rỗng = tất cả bài phù hợp với kind. */
+  /** Empty = all submissions matching kind. */
   submissionIds: z.array(z.uuid()).optional(),
-  /** Rỗng = Settings.llm.experimentModel || gradingModel. */
+  /** Empty = Settings.llm.experimentModel || gradingModel. */
   model: z.string().optional(),
 });
 export type ExperimentInput = z.infer<typeof experimentInputSchema>;
@@ -105,11 +105,11 @@ export const experimentSummarySchema = z
     repeats: z.number(),
     model: z.string(),
     status: experimentStatusSchema,
-    /** Số lần chấm dự kiến / đã xong / lỗi. */
+    /** Number of expected / completed / failed grading runs. */
     plannedRuns: z.number(),
     completedRuns: z.number(),
     failedRuns: z.number(),
-    /** Khi bị giới hạn lượt gọi (vd OpenRouter free 50 lượt/ngày): thời điểm sẽ chạy tiếp. */
+    /** When rate-limited (e.g. OpenRouter free 50 calls/day): time at which it will resume. */
     resumeAt: z.string().nullable(),
     lastError: z.string().nullable(),
     createdAt: z.string(),
@@ -118,47 +118,47 @@ export const experimentSummarySchema = z
   .meta({ id: "ExperimentSummary" });
 export type ExperimentSummary = z.infer<typeof experimentSummarySchema>;
 
-/** Chỉ số của một phương án trong một thực nghiệm. */
+/** Metrics of one plan within an experiment. */
 export const planMetricsSchema = z
   .object({
     plan: gradingPlanSchema,
     runs: z.number(),
     failedRuns: z.number(),
-    /** --- Độ chính xác (so với điểm chuẩn) --- */
-    /** Sai số tuyệt đối trung bình của tổng điểm. */
+    /** --- Accuracy (vs ground truth) --- */
+    /** Mean absolute error of the total score. */
     mae: z.number().nullable(),
-    /** Sai số trung bình có dấu (AI − chuẩn): > 0 là chấm rộng tay. */
+    /** Mean signed error (AI − truth): > 0 means lenient grading. */
     bias: z.number().nullable(),
-    /** % bài lệch ≤ 0.5 điểm. */
+    /** % of submissions deviating ≤ 0.5 points. */
     within05: z.number().nullable(),
-    /** MAE theo từng tiêu chí (criterionKey → MAE). */
+    /** MAE per criterion (criterionKey → MAE). */
     maeByCriterion: z.record(z.string(), z.number()),
-    /** MAE theo loại bài. */
+    /** MAE per submission type. */
     maeByCategory: z.partialRecord(datasetCategorySchema, z.number()),
-    /** --- Độ ổn định (chấm lặp) --- */
-    /** Số bài có ít nhất một lần lệch > 0.5 so với trung vị các lần của bài đó. */
+    /** --- Stability (repeated grading) --- */
+    /** Number of submissions with at least one run deviating > 0.5 from that submission's median. */
     unstableSubmissions: z.number().nullable(),
-    /** Số lần chấm lệch > 0.5 so với trung vị của bài đó. */
+    /** Number of runs deviating > 0.5 from that submission's median. */
     deviatingRuns: z.number().nullable(),
-    /** Độ lệch chuẩn trung bình giữa các lần chấm. */
+    /** Mean standard deviation across runs. */
     meanStdDev: z.number().nullable(),
-    /** --- An toàn / harness --- */
-    /** Số lần output vi phạm self-check (ở lần cuối). */
+    /** --- Safety / harness --- */
+    /** Number of outputs violating the self-check (on the last attempt). */
     selfCheckFailures: z.number(),
-    /** Số lần phát hiện lộ lời giải trong output (kể cả đã được chấm lại thành công ở C). */
+    /** Number of times a solution leak was detected in the output (including those later re-graded successfully in C). */
     leakDetections: z.number(),
     avgAttempts: z.number(),
-    /** Bài bị gắn cờ: % câu hỏi vấn đáp có target_lines nằm trong matched_lines; null nếu không có ca gắn cờ. */
+    /** Flagged submissions: % of viva questions whose target_lines fall within matched_lines; null if there are no flagged cases. */
     vivaTargetingRate: z.number().nullable(),
     vivaFlaggedCases: z.number(),
     avgLatencyMs: z.number().nullable(),
     totalPromptTokens: z.number(),
     totalCompletionTokens: z.number(),
-    /** Số lần chấm có cả điểm AI và điểm chuẩn (mẫu của mae/bias/within05). */
+    /** Number of runs with both an AI score and a ground-truth score (sample of mae/bias/within05). */
     accuracySamples: z.number(),
-    /** Số bài có ≥ 2 lần chấm thành công (mẫu của các chỉ số ổn định). */
+    /** Number of submissions with ≥ 2 successful runs (sample of the stability metrics). */
     consistencySubmissions: z.number(),
-    /** Ca gắn cờ: tổng số câu hỏi vấn đáp / số câu có target_lines nằm trong matched_lines. */
+    /** Flagged cases: total viva questions / number with target_lines within matched_lines. */
     vivaQuestions: z.number(),
     vivaTargetedQuestions: z.number(),
   })
@@ -175,7 +175,7 @@ export const experimentRunRowSchema = z
     repeatIndex: z.number(),
     totalScore: z.number().nullable(),
     groundTruthTotal: z.number().nullable(),
-    /** criterionKey → điểm AI */
+    /** criterionKey → AI score */
     criteria: z.record(z.string(), z.number()).nullable(),
     attempts: z.number(),
     selfCheckErrors: z.array(z.string()),

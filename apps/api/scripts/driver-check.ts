@@ -1,11 +1,11 @@
 /**
- * Kiểm tra driver chấm kiểu "viết hàm" chạy THẬT bằng python3 / clang++ (hoặc g++) trên máy.
- * So stdout của driver với serializeValue của package shared.
+ * Checks the "write a function" grading driver by running it for REAL with python3 / clang++ (or g++) on this machine.
+ * Compares the driver stdout with serializeValue from the shared package.
  *
  *   npx esbuild apps/api/scripts/driver-check.ts --bundle --platform=node --format=esm \
  *     --outfile=/tmp/driver-check.mjs --log-level=warning && node /tmp/driver-check.mjs
  *
- * Biến môi trường: CXX (mặc định clang++ nếu có, không thì g++), PYTHON (mặc định python3).
+ * Environment variables: CXX (default clang++ if available, otherwise g++), PYTHON (default python3).
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -25,7 +25,7 @@ import type { Language, RunTestsResult, Verdict } from "../src/sandbox/types";
 const PY = process.env.PYTHON ?? "python3";
 const CXX = process.env.CXX ?? (spawnSync("clang++", ["--version"]).status === 0 ? "clang++" : "g++");
 const dir = mkdtempSync(join(tmpdir(), "driver-check-"));
-// bits/stdc++.h không có với clang trên macOS → shim.
+// bits/stdc++.h is not available with clang on macOS, so use a shim.
 mkdirSync(join(dir, "inc/bits"), { recursive: true });
 writeFileSync(
   join(dir, "inc/bits/stdc++.h"),
@@ -42,7 +42,7 @@ const ok = (cond: boolean, name: string, extra?: unknown) => {
   if (!cond || process.env.VERBOSE) console.log(`${cond ? "PASS" : "FAIL"} ${name}${cond ? "" : "\n     " + JSON.stringify(extra)}`);
 };
 
-// ---------- Mô phỏng sandbox (run-tests, checker "trim") ----------
+// ---------- Sandbox simulation (run-tests, "trim" checker) ----------
 const compiled = new Map<string, { bin?: string; error?: string }>();
 
 function compileCpp(code: string) {
@@ -74,7 +74,7 @@ function exec(language: Language, code: string, stdin: string): Run | { compileE
   return { stdout: r.stdout, stderr: r.stderr, status: r.status };
 }
 
-/** Chạy như runFunctionTests: precheck → wrap → "sandbox" → applyDriverVerdicts. */
+/** Runs like runFunctionTests: precheck → wrap → "sandbox" → applyDriverVerdicts. */
 function judge(language: Language, sig: FunctionSignature, src: string, tests: { input: string; expected: string }[]): RunTestsResult {
   const pre = driverPrecheck(language, sig, src);
   if (pre) return { compileError: pre, tests: tests.map((_, i) => ({ testId: String(i), verdict: "CE", timeMs: null, memoryKb: null, stdout: "", stderr: "" })) };
@@ -99,7 +99,7 @@ const sig = (functionName: string, params: [string, ValueType][], returnType: Va
   returnType,
 });
 
-/** Test case từ giá trị JS → canonical (qua normalizeTestCase như backend). */
+/** Test case from JS values → canonical (via normalizeTestCase like the backend). */
 function tc(s: FunctionSignature, args: unknown[], expected: unknown) {
   const n = normalizeTestCase(s, JSON.stringify(args), JSON.stringify(expected));
   if (!n.ok) throw new Error(`bad test ${JSON.stringify(args)}: ${n.error}`);
@@ -121,7 +121,7 @@ function expectAC(name: string, language: Language, s: FunctionSignature, src: s
   return r;
 }
 
-// ---------- 1. Mọi ValueType làm tham số và kiểu trả về (echo) ----------
+// ---------- 1. Every ValueType as parameter and return type (echo) ----------
 const SAMPLES: Record<ValueType, unknown[]> = {
   int: [0, -5, 2147483647, -2147483648],
   long: [0, 9e15, -9e15, 9007199254740991, -9007199254740991],
@@ -165,7 +165,7 @@ function cppTypeName(t: ValueType): string {
   return t.endsWith("[]") ? `vector<${cppTypeName(t.slice(0, -2) as ValueType)}>` : m[t]!;
 }
 
-// ---------- 2. Định dạng double trả về (giống toFixed(6) của JS) ----------
+// ---------- 2. Returned double format (same as JS toFixed(6)) ----------
 {
   const DOUBLES = [
     2.5, -0, 0, 1e-7, -1e-7, -1e-9, 0.0078125, -0.0078125, 1.0000005, 2.0000015, 0.1 + 0.2, 1 / 3, -2 / 3, 123456.789,
@@ -183,14 +183,14 @@ function cppTypeName(t: ValueType): string {
     `#include <vector>\nstd::vector<double> T = {${DOUBLES.map(lit).join(", ")}};\ndouble pick(int k) { return T[k]; }\n`,
     tests,
   );
-  // double[] trả về và tham số double nhận số nguyên
+  // returned double[] and double parameter accepting integers
   const s2 = sig("halves", [["a", "int[]"], ["d", "double"]], "double[]");
   const t2 = [tc(s2, [[1, 2, -3], 2], [0.5, 1, -1.5]), tc(s2, [[], 1], [])];
   expectAC("double[] return", "python", s2, "def halves(a, d):\n    return [x / d for x in a]\n", t2);
   expectAC("double[] return", "cpp", s2, "#include <vector>\nstd::vector<double> halves(std::vector<int> a, double d) {\n  std::vector<double> r;\n  for (int x : a) r.push_back(x / d);\n  return r;\n}\n", t2);
 }
 
-// ---------- 3. Chuỗi tính trong hàm (ký tự điều khiển, surrogate lẻ ở Python) ----------
+// ---------- 3. Strings computed inside the function (control characters, lone surrogates in Python) ----------
 {
   const s = sig("mk", [["k", "int"]], "string");
   const STR = ["\u0000\u0001\u001e", "a\\b\"c", "\t\n", "Đ😀"];
@@ -200,7 +200,7 @@ function cppTypeName(t: ValueType): string {
   expectAC("lone surrogate", "python", s, `def mk(k):\n    return "x\\ud800y"\n`, [{ input: "[0]", expected: serializeValue("string", "x\ud800y") }]);
 }
 
-// ---------- 4. Nhiều tham số, đổi tham số tham chiếu ----------
+// ---------- 4. Multiple parameters, modified reference parameters ----------
 {
   const s = sig("twoSum", [["nums", "int[]"], ["target", "int"]], "int[]");
   const tests = [tc(s, [[2, 7, 11, 15], 9], [0, 1]), tc(s, [[3, 2, 4], 6], [1, 2])];
@@ -218,7 +218,7 @@ function cppTypeName(t: ValueType): string {
   expectAC("#define int long long", "cpp", sig("solve", [["a", "long"], ["b", "long"]], "long"), "#include <bits/stdc++.h>\nusing namespace std;\n#define int long long\nint solve(int a, int b) { return a + b; }\n", [tc(sig("solve", [["a", "long"], ["b", "long"]], "long"), [9e15, 1], 9e15 + 1)]);
 }
 
-// ---------- 5. Cô lập stdout ----------
+// ---------- 5. Stdout isolation ----------
 const SUM = sig("solve", [["a", "long"], ["b", "long"]], "long");
 const SUM_TESTS = [tc(SUM, [1, 2], 3), tc(SUM, [-9e15, 9e15], 0)];
 expectAC("print top-level + inside", "python", SUM, `import sys\nprint("loading")\nsys.stdout.write("raw\\n")\n\ndef solve(a, b):\n    print("debug", a, b)\n    return a + b\n\nprint(solve(1, 1))\n`, SUM_TESTS);
@@ -233,7 +233,7 @@ for (const lang of ["python", "cpp"] as const) {
   expectAC("templateFor filled in", lang, SUM, filled, SUM_TESTS);
 }
 
-// ---------- 6. Lỗi: thiếu hàm, sai số tham số, main, sai kiểu, runtime, cú pháp ----------
+// ---------- 6. Errors: missing function, wrong parameter count, main, wrong type, runtime, syntax ----------
 function expectVerdict(name: string, language: Language, s: FunctionSignature, src: string, tests: { input: string; expected: string }[], verdict: Verdict, re?: RegExp) {
   const r = judge(language, s, src, tests);
   const t = r.tests[0]!;

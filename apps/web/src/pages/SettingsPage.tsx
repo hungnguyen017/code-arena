@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, getSettings, saveSettings, testSettings } from "../lib/api";
 
-/** Trường bí mật: undefined = giữ nguyên, chuỗi = đặt mới, null = xoá. */
+/** Secret field: undefined = keep, string = set new, null = delete. */
 type SecretEdit = string | null | undefined;
 
 export function SettingsPage() {
@@ -212,7 +212,7 @@ function NumberInput({
   );
 }
 
-// ---------- Các nhóm ----------
+// ---------- Groups ----------
 
 function LlmSection({ initial, onSaved }: { initial: PublicSettings["llm"]; onSaved: (s: PublicSettings) => void }) {
   const [v, setV] = useState(initial);

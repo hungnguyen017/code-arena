@@ -16,7 +16,7 @@ import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
-app.get("/health", returns(okSchema, { summary: "Kiểm tra sống" }), (c) => c.json({ ok: true }));
+app.get("/health", returns(okSchema, { summary: "Liveness check" }), (c) => c.json({ ok: true }));
 
 app.use("*", async (c, next) => {
   const { db, client } = createDb(c.env.HYPERDRIVE.connectionString);
@@ -34,7 +34,7 @@ app.get("/openapi.json", async (c) => c.json(await buildOpenApi(app)));
 
 app.route("/auth", authRoutes);
 app.route("/settings", settingsRoutes);
-// submissionRoutes định nghĩa đường dẫn đầy đủ (/assignments/:id/submissions, /submissions/:id, ...).
+// submissionRoutes defines full paths (/assignments/:id/submissions, /submissions/:id, ...).
 app.route("/", submissionRoutes);
 app.route("/", gradingRoutes);
 app.route("/experiments", experimentRoutes);
@@ -47,7 +47,7 @@ app.onError((err, c) => {
   return c.json({ error: "internal_error" }, 500);
 });
 
-/** Cron (mỗi 5 phút): tự chấm các bài tập đã quá hạn nộp. */
+/** Cron (every 5 minutes): auto-grade assignments past their due date. */
 const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env, ctx) => {
   const { db, client } = createDb(env.HYPERDRIVE.connectionString);
   try {

@@ -1,11 +1,11 @@
 import type { LlmConfig } from "./types";
 
 /**
- * Transport tối giản cho API OpenAI-compatible Chat Completions (fetch thuần, chạy được trên Workers).
- * - Cộng dồn token usage qua mọi lần gọi.
- * - 429/5xx/lỗi mạng: thử lại có backoff.
- * - Một số model chỉ nhận temperature mặc định → nếu 400 nhắc tới temperature thì bỏ tham số này
- *   (và nhớ cho các lần gọi sau). Tương tự cho response_format json_schema và tool_choice "required".
+ * Minimal transport for OpenAI-compatible Chat Completions APIs (plain fetch, runs on Workers).
+ * - Accumulates token usage across all calls.
+ * - 429/5xx/network errors: retry with backoff.
+ * - Some models only accept the default temperature: if a 400 mentions temperature, drop this parameter
+ *   (and remember it for later calls). Same for response_format json_schema and tool_choice "required".
  */
 
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
@@ -39,9 +39,9 @@ export class LlmError extends Error {
   constructor(
     message: string,
     readonly status?: number,
-    /** 429: thời gian nên chờ (ms) theo header/body, nếu server cho biết. */
+    /** 429: how long to wait (ms) per header/body, if the server says. */
     readonly retryAfterMs?: number,
-    /** 429 do giới hạn theo ngày (vd OpenRouter "free-models-per-day"). */
+    /** 429 caused by a daily limit (e.g. OpenRouter "free-models-per-day"). */
     readonly dailyLimit?: boolean,
   ) {
     super(message);
@@ -50,11 +50,11 @@ export class LlmError extends Error {
 }
 
 /**
- * Đọc thời gian chờ từ phản hồi 429:
- *  - header Retry-After (giây hoặc HTTP-date);
- *  - header X-RateLimit-Reset (OpenRouter: epoch ms; chấp nhận cả epoch giây hoặc số giây còn lại);
+ * Read the wait time from a 429 response:
+ *  - Retry-After header (seconds or HTTP-date);
+ *  - X-RateLimit-Reset header (OpenRouter: epoch ms; also accepts epoch seconds or seconds remaining);
  *  - body OpenRouter `{"error":{"message":"Rate limit exceeded: free-models-per-day…","metadata":{"headers":{"X-RateLimit-Reset":"…"}}}}`.
- * Trả `retryAfterMs` (≥ 0) nếu xác định được, `dailyLimit` nếu thông điệp cho biết giới hạn theo ngày.
+ * Returns `retryAfterMs` (>= 0) if determinable, `dailyLimit` if the message indicates a daily limit.
  */
 export function parseRateLimit(
   headers: { get(name: string): string | null } | null,
@@ -66,8 +66,8 @@ export function parseRateLimit(
     const n = Number(v);
     if (!Number.isFinite(n)) return undefined;
     if (n > 1e12) return Math.max(0, n - now); // epoch ms
-    if (n > 1e9) return Math.max(0, n * 1000 - now); // epoch giây
-    return Math.max(0, n * 1000); // số giây còn lại
+    if (n > 1e9) return Math.max(0, n * 1000 - now); // epoch seconds
+    return Math.max(0, n * 1000); // seconds remaining
   };
   const fromRetryAfter = (v: string | null | undefined): number | undefined => {
     if (!v) return undefined;
@@ -90,7 +90,7 @@ export function parseRateLimit(
       retryAfterMs = fromRetryAfter(get("retry-after")) ?? fromReset(get("x-ratelimit-reset"));
     }
   } catch {
-    // body không phải JSON
+    // body is not JSON
   }
   const dailyLimit = /per[-_ ]?day|daily/i.test(message);
   return { retryAfterMs, dailyLimit };
@@ -112,7 +112,7 @@ export class LlmClient {
   promptTokens = 0;
   completionTokens = 0;
   httpCalls = 0;
-  /** Các tham số đã bị server từ chối → không gửi nữa trong phần còn lại của lần chấm. */
+  /** Parameters the server rejected: not sent again for the rest of this grading run. */
   private dropTemperature = false;
   private jsonObjectFallback = false;
   private noRequiredToolChoice = false;
@@ -190,7 +190,7 @@ export class LlmClient {
       }
       if (status === 429) {
         const rl = parseRateLimit(headers, text);
-        // Giới hạn theo ngày / phải chờ lâu: thử lại ngay là vô ích → báo cho nơi gọi tự tạm dừng.
+        // Daily limit / long wait: retrying immediately is pointless, so let the caller pause itself.
         const longWait = rl.dailyLimit || (rl.retryAfterMs !== undefined && rl.retryAfterMs > 30_000);
         if (!longWait && transient < this.opts.transientRetries) {
           await sleep(Math.max(this.opts.retryBackoffMs * 2 ** transient++, rl.retryAfterMs ?? 0));

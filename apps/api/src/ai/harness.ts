@@ -18,7 +18,7 @@ class HarnessError extends Error {
   }
 }
 
-/** Phân loại lỗi gọi LLM: 429 → rate_limit; 401/403 → auth; 402/404 (hết credit, model không tồn tại) → config. */
+/** Classify LLM call errors: 429 -> rate_limit; 401/403 -> auth; 402/404 (out of credit, model not found) -> config. */
 function classify(e: unknown): Pick<GradeResult, "errorKind" | "retryAfterMs" | "dailyLimit"> {
   if (e instanceof LlmError) {
     if (e.status === 429) return { errorKind: "rate_limit", retryAfterMs: e.retryAfterMs, dailyLimit: e.dailyLimit };
@@ -39,7 +39,7 @@ type Run = {
 };
 
 /**
- * Chấm một bài nộp theo plan A/B/C. Không bao giờ throw: mọi lỗi nằm trong result.error.
+ * Grade one submission using plan A/B/C. Never throws: all errors are reported in result.error.
  */
 export async function runHarness(ctx: GradingContext, options: GradeOptions): Promise<GradeResult> {
   const started = Date.now();
@@ -110,9 +110,9 @@ function summarize(errors: string[]): string {
 }
 
 /**
- * Plan A (v1: đề + code) và plan B (v2: thêm kết quả test + thông số code), một lần gọi.
- * Không chấm lại; vẫn chạy self-check để ghi nhận vi phạm cho báo cáo thực nghiệm.
- * Luật đạo văn/vấn đáp bị bỏ qua vì AI không được cung cấp dữ liệu Nhóm 1.1.
+ * Plan A (v1: statement + code) and plan B (v2: adds test results + code metrics), single call.
+ * No regrading; self-check still runs to record violations for the experiment report.
+ * Plagiarism/viva rules are skipped because the AI is not given Group 1.1 data.
  */
 async function runSingleShot(run: Run): Promise<void> {
   const { result } = run;
@@ -146,7 +146,7 @@ function finalContent(res: { content: string | null; finishReason: string | null
 }
 
 /**
- * Plan C (v3: harness đầy đủ): tool calling → JSON → self-check → gửi lỗi lại và chấm lại (≤ maxRetries lần).
+ * Plan C (v3: full harness): tool calling -> JSON -> self-check -> send errors back and regrade (up to maxRetries times).
  */
 async function runPlanC(run: Run): Promise<void> {
   const { ctx, result } = run;
@@ -187,7 +187,7 @@ async function runPlanC(run: Run): Promise<void> {
   }
 
   if (result.output) {
-    // Giữ output hợp lệ-schema gần nhất để GV duyệt tay; đánh dấu self-check thất bại.
+    // Keep the latest schema-valid output for manual teacher review; mark self-check as failed.
     result.selfCheckFailed = true;
     result.error = `Self-check vẫn sai sau ${result.attempts} lần chấm: ${summarize(lastErrors)}`;
   } else {
@@ -195,7 +195,7 @@ async function runPlanC(run: Run): Promise<void> {
   }
 }
 
-/** Gọi model, thực thi tool cục bộ cho tới khi model trả nội dung cuối. Trả về content. */
+/** Call the model and run tools locally until it returns final content. Returns the content. */
 async function toolLoop(run: Run, messages: ChatMessage[], called: Set<string>, firstAttempt: boolean): Promise<string> {
   for (let round = 0; ; round++) {
     const capped = round >= run.opts.maxToolRounds;

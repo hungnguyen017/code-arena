@@ -10,20 +10,20 @@ export type ExperimentParams = { experimentId: string };
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/^NonRetryableError: /, "");
 
-/** Số lần tạm dừng tối đa cho một tổ hợp (an toàn: tránh vòng lặp vô hạn nếu khoá bị chặn vĩnh viễn). */
+/** Max number of pauses per combination (safety: avoids an infinite loop if the key stays blocked forever). */
 const MAX_PAUSES_PER_COMBO = 20;
 
 /**
- * Thực nghiệm A/B/C (đề bài mục 4).
+ * A/B/C experiment (spec section 4).
  *
- * Thứ tự: lần lặp r → phương án p → bài s (đan xen để kết quả dở dang vẫn cân bằng giữa các phương án).
- * Mỗi lần chấm là một step `run-<plan>-<repeat>-<submissionId>` (idempotent: bỏ qua tổ hợp đã có kết quả),
- * sau đó nghỉ `pace-…` (≥ 4 s, ≈ 3.5 s / HTTP call) để không vượt ~20 request/phút của model free.
+ * Order: repeat r -> plan p -> submission s (interleaved so partial results stay balanced across plans).
+ * Each grading is a step `run-<plan>-<repeat>-<submissionId>` (idempotent: combinations that already have a result are skipped),
+ * followed by a `pace-…` sleep (>= 4 s, ~3.5 s per HTTP call) to stay under the free model's ~20 requests/minute.
  *
- * 429: trạng thái `paused_rate_limit`, `resume_at` theo header (giới hạn ngày → 00:00 UTC + 1 phút; không rõ → 1 giờ),
- * ngủ tới đó rồi chấm lại đúng tổ hợp đó (không tính là lỗi).
- * Lỗi xác thực/cấu hình: `failed` + last_error, dừng. Lỗi khác: lưu grading_run thất bại và chấm tiếp.
- * Huỷ: mỗi step kiểm tra trạng thái `cancelled` (route huỷ cũng terminate instance).
+ * 429: status `paused_rate_limit`, `resume_at` from the headers (daily limit -> 00:00 UTC + 1 minute; unknown -> 1 hour),
+ * sleep until then and re-grade the same combination (not counted as an error).
+ * Auth/config error: `failed` + last_error, stop. Other errors: store a failed grading_run and continue.
+ * Cancel: every step checks for status `cancelled` (the cancel route also terminates the instance).
  */
 export class ExperimentWorkflow extends WorkflowEntrypoint<Env, ExperimentParams> {
   private async withDb<T>(fn: (db: Db) => Promise<T>): Promise<T> {
@@ -35,7 +35,7 @@ export class ExperimentWorkflow extends WorkflowEntrypoint<Env, ExperimentParams
     }
   }
 
-  /** Đổi trạng thái (không ghi đè cancelled / trạng thái kết thúc). Trả về trạng thái hiện tại sau cập nhật. */
+  /** Change status (never overwrites cancelled / terminal states). Returns the current status after the update. */
   private setStatus(id: string, status: string, extra: Partial<typeof experiments.$inferInsert> = {}) {
     return this.withDb(async (db) => {
       const rows = await db
@@ -86,7 +86,7 @@ export class ExperimentWorkflow extends WorkflowEntrypoint<Env, ExperimentParams
             try {
               outcome = await step.do(
                 name,
-                // Lỗi DB/hạ tầng: thử lại vài lần; LLM đã có retry riêng.
+                // DB/infrastructure error: retry a few times; the LLM already has its own retry.
                 { retries: { limit: 2, delay: "10 seconds", backoff: "exponential" }, timeout: "15 minutes" },
                 async () => this.withDb((db) => runCombo(db, this.env, experimentId, plan, r, submissionId)),
               );
@@ -100,7 +100,7 @@ export class ExperimentWorkflow extends WorkflowEntrypoint<Env, ExperimentParams
             }
             if (outcome.kind !== "rate_limit" || pause >= MAX_PAUSES_PER_COMBO) break;
 
-            // ---- Tạm dừng vì giới hạn lượt gọi
+            // ---- Pause because of rate limit
             const rl = outcome;
             const resumeAt = await step.do(`pause-${base}-${pause + 1}`, async () => {
               const at = computeResumeAt(

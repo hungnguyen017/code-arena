@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import { updateGrade } from "@/lib/teacherApi";
 
-/** Nút Duyệt + Sửa điểm của giảng viên. */
+/** Teacher's Approve + Edit score button. */
 export function GradeReviewActions({ submissionId, grade, onChanged }: { submissionId: string; grade: GradeView; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);

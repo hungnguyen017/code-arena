@@ -1,5 +1,5 @@
-// Kiểm tra AI Harness (không cần API key): stub globalThis.fetch bằng phản hồi LLM soạn sẵn.
-// Chạy:
+// AI Harness check (no API key needed): stubs globalThis.fetch with canned LLM responses.
+// Run:
 //   npx esbuild apps/api/scripts/ai-check.ts --bundle --platform=node --format=esm --loader:.md=text \
 //     --outfile=/tmp/ai-check.mjs --log-level=warning && node /tmp/ai-check.mjs
 import type { GradingContext, GradingOutput } from "@code-arena/shared";

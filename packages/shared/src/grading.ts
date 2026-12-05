@@ -5,11 +5,11 @@ import { riskLevelSchema, type SettingsValues } from "./settings";
 import type { FunctionSignature } from "./signature";
 
 /**
- * Hợp đồng cho phần chấm điểm AI và kết nối Nhóm 1.1.
- * Tên trường của API Nhóm 1.1 và output AI giữ snake_case đúng như đề bài.
+ * Contract for AI grading and the Group 1.1 integration.
+ * Field names of the Group 1.1 API and the AI output keep snake_case exactly as in the spec.
  */
 
-// ---------- Nhóm 1.1 (đề bài mục 2) ----------
+// ---------- Group 1.1 (spec section 2) ----------
 
 export type RiskLevel = z.infer<typeof riskLevelSchema>;
 
@@ -51,7 +51,7 @@ export const similarityScanResponseSchema = z
   .meta({ id: "SimilarityScanResponse" });
 export type SimilarityScanResponse = z.infer<typeof similarityScanResponseSchema>;
 
-/** Luật gắn cờ nghi chép (Settings → plagiarism). */
+/** Plagiarism flagging rule (Settings → plagiarism). */
 export function isPlagiarismFlagged(
   r: Pick<SimilarityResult, "risk_level" | "max_similarity"> | null,
   rule: Pick<SettingsValues["plagiarism"], "riskLevels" | "minSimilarity">,
@@ -60,7 +60,7 @@ export function isPlagiarismFlagged(
   return rule.riskLevels.includes(r.risk_level) || (rule.minSimilarity !== null && r.max_similarity >= rule.minSimilarity);
 }
 
-// ---------- Output AI (đề bài mục 3.2) ----------
+// ---------- AI output (spec section 3.2) ----------
 
 export const vivaQuestionSchema = z.object({
   question: z.string(),
@@ -93,10 +93,10 @@ export const gradingPlanSchema = z.enum(["A", "B", "C"]);
 export type GradingPlan = z.infer<typeof gradingPlanSchema>;
 export type PromptVersion = "v1" | "v2" | "v3";
 
-/** Phương án thực nghiệm (đề bài mục 4). Chấm chính thức dùng plan theo prompt mặc định. */
+/** Experiment plan (spec section 4). Official grading uses the plan for the default prompt. */
 export const PLAN_BY_PROMPT: Record<PromptVersion, GradingPlan> = { v1: "A", v2: "B", v3: "C" };
 
-// ---------- API chấm bài ----------
+// ---------- Grading API ----------
 
 export const reviewStatusSchema = z.enum(["auto", "pending_review", "approved", "overridden"]);
 export type ReviewStatus = z.infer<typeof reviewStatusSchema>;
@@ -104,7 +104,7 @@ export type ReviewStatus = z.infer<typeof reviewStatusSchema>;
 export const assignmentGradingStateSchema = z
   .object({
     gradingStatus: z.enum(["open", "grading", "graded"]),
-    /** Bước hiện tại của lần chấm gần nhất (để hiển thị tiến độ). */
+    /** Current step of the latest grading run (for progress display). */
     scan: z.object({ status: z.string(), requestedAt: z.string(), completedAt: z.string().nullable() }).nullable(),
     graded: z.number(),
     total: z.number(),
@@ -112,13 +112,13 @@ export const assignmentGradingStateSchema = z
   .meta({ id: "AssignmentGradingState" });
 export type AssignmentGradingState = z.infer<typeof assignmentGradingStateSchema>;
 
-/** Điểm + nhận xét của một bài nộp. SV chỉ nhận khi reviewStatus khác pending_review, và không có vivaQuestions. */
+/** Score + feedback of a submission. Students only receive it when reviewStatus is not pending_review, and without vivaQuestions. */
 export const gradeViewSchema = z
   .object({
     gradingRunId: z.string(),
-    /** Điểm AI. */
+    /** AI score. */
     aiTotalScore: z.number(),
-    /** Điểm cuối cùng (GV sửa nếu có). */
+    /** Final score (teacher-edited if any). */
     finalScore: z.number(),
     maxScore: z.number(),
     reviewStatus: reviewStatusSchema,
@@ -128,9 +128,9 @@ export const gradeViewSchema = z
     ),
     feedback: gradingOutputSchema.shape.feedback_for_student,
     plagiarismFlag: z.boolean(),
-    /** Chỉ GV. */
+    /** Teacher only. */
     vivaQuestions: z.array(vivaQuestionSchema).optional(),
-    /** Chỉ GV: thông tin lần chấm. */
+    /** Teacher only: grading run info. */
     run: z
       .object({
         plan: gradingPlanSchema,
@@ -145,7 +145,7 @@ export const gradeViewSchema = z
   .meta({ id: "GradeView" });
 export type GradeView = z.infer<typeof gradeViewSchema>;
 
-/** Một dòng bảng điểm (GV): bài nộp mới nhất của mỗi SV. */
+/** One gradebook row (teacher): each student's latest submission. */
 export const gradebookRowSchema = z
   .object({
     student: studentRefSchema,
@@ -174,13 +174,13 @@ export type GradebookRow = z.infer<typeof gradebookRowSchema>;
 
 export const gradeUpdateInputSchema = z.object({
   action: z.enum(["approve", "override"]),
-  /** Bắt buộc khi override. */
+  /** Required when overriding. */
   teacherScore: z.number().min(0).max(10).optional(),
   teacherNote: z.string().max(2000).nullable().optional(),
 });
 export type GradeUpdateInput = z.infer<typeof gradeUpdateInputSchema>;
 
-/** Ngữ cảnh đưa vào AI Harness (backend build từ DB). */
+/** Context fed into the AI Harness (built by the backend from the DB). */
 export type GradingContext = {
   assignment: {
     code: string;
@@ -188,7 +188,7 @@ export type GradingContext = {
     statementMd: string;
     language: "cpp" | "python";
     referenceSolution: string | null;
-    /** Chữ ký hàm sinh viên phải viết (bài kiểu "viết hàm"); null/không có = bài cũ kiểu stdin/stdout. */
+    /** Function signature students must write ("write a function" assignments); null/absent = legacy stdin/stdout assignment. */
     signature?: FunctionSignature | null;
   };
   rubric: { key: string; name: string; description: string; maxPoints: number }[];
@@ -201,7 +201,7 @@ export type GradingContext = {
   };
   metrics: CodeMetrics | null;
   similarity: SimilarityResult | null;
-  /** Kết quả luật gắn cờ (code quyết định, AI phải khớp). */
+  /** Flagging rule result (decided by code; the AI must match). */
   flagged: boolean;
   vivaQuestionCount: number;
 };
