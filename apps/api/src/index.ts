@@ -27,13 +27,9 @@ app.use("*", async (c, next) => {
 });
 app.use("*", loadUser);
 
-// Tài liệu API (Swagger UI) — chỉ giảng viên.
-app.get("/docs", (c) => (c.var.user?.role === "teacher" ? c.html(DOCS_HTML) : c.redirect("/login")));
-app.get("/openapi.json", (c) => {
-  if (!c.var.user) return c.json({ error: "unauthenticated" }, 401);
-  if (c.var.user.role !== "teacher") return c.json({ error: "forbidden" }, 403);
-  return c.json(buildOpenApi(new URL(c.req.url).origin));
-});
+// Tài liệu API (Swagger UI) — công khai.
+app.get("/docs", (c) => c.html(DOCS_HTML));
+app.get("/openapi.json", (c) => c.json(buildOpenApi(new URL(c.req.url).origin)));
 
 app.route("/auth", authRoutes);
 app.route("/settings", settingsRoutes);
