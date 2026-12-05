@@ -18,7 +18,7 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 
 export const roleEnum = pgEnum("role", ["teacher", "student"]);
 export const languageEnum = pgEnum("language", ["cpp", "python"]);
-export const oauthProviderEnum = pgEnum("oauth_provider", ["google", "github"]);
+export const oauthProviderEnum = pgEnum("oauth_provider", ["google", "github"]); // github: giá trị cũ, không còn dùng
 export const gradingStatusEnum = pgEnum("grading_status", ["open", "grading", "graded"]);
 export const submissionStatusEnum = pgEnum("submission_status", ["queued", "running", "judged", "error"]);
 export const verdictEnum = pgEnum("verdict", ["AC", "WA", "TLE", "MLE", "RE", "CE"]);

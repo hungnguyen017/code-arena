@@ -3,7 +3,7 @@ import { z } from "zod";
 export const roleSchema = z.enum(["teacher", "student"]);
 export type Role = z.infer<typeof roleSchema>;
 
-export const oauthProviderSchema = z.enum(["google", "github"]);
+export const oauthProviderSchema = z.enum(["google"]);
 export type OAuthProvider = z.infer<typeof oauthProviderSchema>;
 
 export const meSchema = z.object({

@@ -25,22 +25,22 @@ npm run dev:web          # Web ở http://localhost:5180 (proxy /api → 8787)
 
 Mở http://localhost:5180.
 
-## Tạo OAuth app
+## Đăng nhập Google (OAuth)
 
-Callback URL khi dev (đi qua Vite proxy):
-
-| Provider | Nơi tạo | Callback URL |
-|---|---|---|
-| GitHub | Settings → Developer settings → OAuth Apps → New | `http://localhost:5180/api/auth/github/callback` |
-| Google | Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web application) | `http://localhost:5180/api/auth/google/callback` |
-
-Điền vào `apps/api/.dev.vars`. Đặt `BOOTSTRAP_TEACHER_EMAIL` là email của bạn để tài khoản đầu tiên là giảng viên.
+1. [Google Cloud Console](https://console.cloud.google.com/) → tạo/chọn project.
+2. **APIs & Services → OAuth consent screen**: User type **External**, điền tên app + email; ở *Test users* thêm các email được đăng nhập khi app còn ở chế độ Testing.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → *Web application*:
+   - Authorized JavaScript origins: `http://localhost:5180`
+   - Authorized redirect URIs: `http://localhost:5180/api/auth/google/callback`
+   - Khi deploy thêm domain thật, ví dụ `https://code-arena.<you>.workers.dev` và `https://code-arena.<you>.workers.dev/api/auth/google/callback`.
+4. Copy Client ID / Client secret vào `apps/api/.dev.vars` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), đặt `BOOTSTRAP_TEACHER_EMAIL` là email của bạn để tài khoản đầu tiên là giảng viên, rồi khởi động lại `npm run dev:api`.
+5. Production: `npx wrangler secret put GOOGLE_CLIENT_ID` (và `GOOGLE_CLIENT_SECRET`), `APP_URL` trong `wrangler.jsonc` = domain thật.
 
 ## Biến môi trường (`apps/api/.dev.vars`)
 
 | Biến | Ý nghĩa |
 |---|---|
-| `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET` | OAuth app |
+| `GOOGLE_CLIENT_ID/SECRET` | OAuth client Google |
 | `BOOTSTRAP_TEACHER_EMAIL` | Email luôn có quyền giảng viên |
 | `SETTINGS_ENC_KEY` | Khoá AES-256 mã hoá API key trong bảng `settings` — tạo bằng `openssl rand -base64 32`. **Đổi khoá = phải nhập lại các API key.** |
 | `ONLINECOMPILER_API_KEY` | Tuỳ chọn — dùng khi Settings chưa có key sandbox |

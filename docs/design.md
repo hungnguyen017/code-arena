@@ -15,7 +15,7 @@
 | Sandbox | Interface `SandboxRunner` → **onlinecompiler.io** (demo) | Sau thêm `Judge0Runner`, đổi bằng env `SANDBOX_PROVIDER` |
 | LLM | **OpenAI** (API tương thích OpenAI) — Structured Outputs (`json_schema`, `strict`) + function calling | Endpoint, API key, model cấu hình trên **màn hình Settings** (mục 8) |
 | Nhóm 1.1 | Client gọi HTTP + **Mock 1.1** trong cùng Worker | Base URL, `X-API-Key`, bật/tắt mock trên màn hình Settings |
-| Đăng nhập | **OAuth Google + GitHub** (thư viện `arctic`), session cookie `HttpOnly` | Không lưu mật khẩu — mục 9 |
+| Đăng nhập | **OAuth Google** (thư viện `arctic`), session cookie `HttpOnly` | Không lưu mật khẩu — mục 9 |
 
 ## 2. Kiến trúc
 
@@ -62,8 +62,8 @@ Workflow `GradeAssignment(assignmentId)`:
 ```
 users            id, name, email(unique), avatar_url, role('teacher'|'student'), created_at
 
-oauth_accounts   provider('google'|'github'), provider_user_id, user_id, created_at
-                 PK(provider, provider_user_id)   -- 1 user có thể liên kết cả Google và GitHub
+oauth_accounts   provider('google'), provider_user_id, user_id, created_at
+                 PK(provider, provider_user_id)   -- enum còn giá trị github cũ, không dùng
 
 sessions         id(token hash), user_id, expires_at, created_at
 
@@ -163,8 +163,8 @@ Prompt lưu file `prompts/v1.md`, `v2.md`, `v3.md` (versioned trong git).
 
 | Method | Path | Ai dùng | Mô tả |
 |---|---|---|---|
-| GET | `/api/auth/{google,github}` | all | Bắt đầu đăng nhập OAuth |
-| GET | `/api/auth/{google,github}/callback` | all | OAuth callback, tạo session |
+| GET | `/api/auth/google` | all | Bắt đầu đăng nhập OAuth |
+| GET | `/api/auth/google/callback` | all | OAuth callback, tạo session |
 | POST | `/api/auth/logout` | all | Đăng xuất |
 | GET | `/api/auth/me` | all | User hiện tại |
 | GET/PUT | `/api/settings` | GV | Đọc / lưu cấu hình (secret bị che) |
@@ -216,15 +216,15 @@ Base URL, `X-API-Key`, chu kỳ poll (mặc định 4s), timeout (10 phút), **b
 Provider (`onlinecompiler` | `judge0`), base URL, API key, time limit / memory limit mặc định. Nút **Chạy thử** (Hello World C++ và Python).
 
 ## 9. Đăng nhập & phân quyền
-- **OAuth 2.0 với Google và GitHub**, dùng thư viện `arctic` (nhẹ, chạy trên Workers). Không lưu mật khẩu → không tốn CPU hash.
-- Luồng: `GET /api/auth/{provider}` → redirect sang Google/GitHub (kèm `state`, PKCE với Google) → `GET /api/auth/{provider}/callback` → đổi code lấy token → lấy email, tên, avatar → tạo/tìm user → tạo session.
-- Ghép tài khoản theo **email đã xác minh**: cùng email đăng nhập bằng Google hay GitHub đều ra một user. GitHub lấy email qua `GET /user/emails` (chỉ lấy email `verified`).
+- **OAuth 2.0 với Google**, dùng thư viện `arctic` (nhẹ, chạy trên Workers). Không lưu mật khẩu → không tốn CPU hash.
+- Luồng: `GET /api/auth/google` → redirect sang Google (kèm `state` + PKCE) → `GET /api/auth/google/callback` → đổi code lấy token → lấy email, tên, avatar → tạo/tìm user → tạo session.
+- Ghép tài khoản theo **email Google đã xác minh** (`email_verified` trong ID token).
 - Session: token ngẫu nhiên trong cookie `HttpOnly; Secure; SameSite=Lax`, lưu hash trong `sessions`, hạn 7 ngày.
 - **Vai trò:**
   - Mặc định mọi user mới là `student`.
   - Settings có danh sách **email giảng viên** (`teacher_emails`); email nằm trong danh sách → `teacher`.
   - Bootstrap: biến môi trường `BOOTSTRAP_TEACHER_EMAIL` cho tài khoản giảng viên đầu tiên.
-- OAuth client ID/secret lưu bằng **Worker secrets** (`GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`) — cần có trước khi đăng nhập nên không để trong Settings.
+- OAuth client ID/secret lưu bằng **Worker secrets** (`GOOGLE_CLIENT_ID/SECRET`) — cần có trước khi đăng nhập nên không để trong Settings.
 - Cần đăng ký OAuth app với callback cho cả local (`http://localhost:8787/...`) và production.
 - Middleware Hono kiểm tra vai trò cho từng nhóm route.
 
