@@ -7,8 +7,9 @@ import { useAuth } from "../lib/auth";
 
 const ERRORS: Record<string, string> = {
   invalid_state: "Phiên đăng nhập đã hết hạn, vui lòng thử lại.",
-  no_verified_email: "Tài khoản chưa có email đã xác minh.",
+  no_verified_email: "Tài khoản Google chưa có email đã xác minh.",
   oauth_failed: "Đăng nhập thất bại, vui lòng thử lại.",
+  oauth_not_configured: "Máy chủ chưa cấu hình đăng nhập Google (GOOGLE_CLIENT_ID/SECRET).",
 };
 
 export function LoginPage() {
@@ -36,11 +37,8 @@ export function LoginPage() {
               <AlertDescription>{ERRORS[error] ?? "Đăng nhập thất bại."}</AlertDescription>
             </Alert>
           )}
-          <Button asChild variant="outline">
-            <a href="/api/auth/google">Đăng nhập với Google</a>
-          </Button>
           <Button asChild>
-            <a href="/api/auth/github">Đăng nhập với GitHub</a>
+            <a href="/api/auth/google">Đăng nhập với Google</a>
           </Button>
         </CardContent>
       </Card>

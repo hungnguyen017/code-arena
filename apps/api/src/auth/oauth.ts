@@ -1,5 +1,4 @@
-import { oauthProviderSchema, type OAuthProvider } from "@code-arena/shared";
-import { GitHub, Google, decodeIdToken, generateCodeVerifier, generateState } from "arctic";
+import { Google, decodeIdToken, generateCodeVerifier, generateState } from "arctic";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -13,37 +12,10 @@ type Profile = { providerUserId: string; email: string; name: string; avatarUrl:
 const STATE_COOKIE = "ca_oauth_state";
 const VERIFIER_COOKIE = "ca_oauth_verifier";
 
-const redirectUri = (env: Env, provider: OAuthProvider) => `${env.APP_URL}/api/auth/${provider}/callback`;
+const PROVIDER = "google" as const;
 
 function google(env: Env) {
-  return new Google(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET, redirectUri(env, "google"));
-}
-
-function github(env: Env) {
-  return new GitHub(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET, redirectUri(env, "github"));
-}
-
-async function fetchGitHubProfile(accessToken: string): Promise<Profile> {
-  const headers = {
-    Authorization: `Bearer ${accessToken}`,
-    Accept: "application/vnd.github+json",
-    "User-Agent": "code-arena",
-  };
-  const [userRes, emailsRes] = await Promise.all([
-    fetch("https://api.github.com/user", { headers }),
-    fetch("https://api.github.com/user/emails", { headers }),
-  ]);
-  if (!userRes.ok || !emailsRes.ok) throw new Error("github_profile_failed");
-  const user = (await userRes.json()) as { id: number; login: string; name: string | null; avatar_url: string };
-  const emails = (await emailsRes.json()) as { email: string; primary: boolean; verified: boolean }[];
-  const email = emails.find((e) => e.primary && e.verified) ?? emails.find((e) => e.verified);
-  if (!email) throw new Error("no_verified_email");
-  return {
-    providerUserId: String(user.id),
-    email: email.email.toLowerCase(),
-    name: user.name ?? user.login,
-    avatarUrl: user.avatar_url,
-  };
+  return new Google(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET, `${env.APP_URL}/api/auth/google/callback`);
 }
 
 function googleProfileFromIdToken(idToken: string): Profile {
@@ -76,11 +48,8 @@ authRoutes.post("/logout", async (c) => {
   return c.json({ ok: true });
 });
 
-authRoutes.get("/:provider", (c) => {
-  const parsed = oauthProviderSchema.safeParse(c.req.param("provider"));
-  if (!parsed.success) return c.notFound();
-  const provider = parsed.data;
-
+authRoutes.get("/google", (c) => {
+  if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) return c.redirect("/login?error=oauth_not_configured");
   const state = generateState();
   const cookieOpts = {
     httpOnly: true,
@@ -91,22 +60,13 @@ authRoutes.get("/:provider", (c) => {
   };
   setCookie(c, STATE_COOKIE, state, cookieOpts);
 
-  let url: URL;
-  if (provider === "google") {
-    const verifier = generateCodeVerifier();
-    setCookie(c, VERIFIER_COOKIE, verifier, cookieOpts);
-    url = google(c.env).createAuthorizationURL(state, verifier, ["openid", "profile", "email"]);
-  } else {
-    url = github(c.env).createAuthorizationURL(state, ["read:user", "user:email"]);
-  }
+  const verifier = generateCodeVerifier();
+  setCookie(c, VERIFIER_COOKIE, verifier, cookieOpts);
+  const url = google(c.env).createAuthorizationURL(state, verifier, ["openid", "profile", "email"]);
   return c.redirect(url.toString());
 });
 
-authRoutes.get("/:provider/callback", async (c) => {
-  const parsed = oauthProviderSchema.safeParse(c.req.param("provider"));
-  if (!parsed.success) return c.notFound();
-  const provider = parsed.data;
-
+authRoutes.get("/google/callback", async (c) => {
   const code = c.req.query("code");
   const state = c.req.query("state");
   const storedState = getCookie(c, STATE_COOKIE);
@@ -115,20 +75,14 @@ authRoutes.get("/:provider/callback", async (c) => {
   deleteCookie(c, VERIFIER_COOKIE, { path: "/" });
 
   const fail = (reason: string) => c.redirect(`/login?error=${encodeURIComponent(reason)}`);
-  if (!code || !state || state !== storedState) return fail("invalid_state");
+  if (!code || !state || !verifier || state !== storedState) return fail("invalid_state");
 
   let profile: Profile;
   try {
-    if (provider === "google") {
-      if (!verifier) return fail("invalid_state");
-      const tokens = await google(c.env).validateAuthorizationCode(code, verifier);
-      profile = googleProfileFromIdToken(tokens.idToken());
-    } else {
-      const tokens = await github(c.env).validateAuthorizationCode(code);
-      profile = await fetchGitHubProfile(tokens.accessToken());
-    }
+    const tokens = await google(c.env).validateAuthorizationCode(code, verifier);
+    profile = googleProfileFromIdToken(tokens.idToken());
   } catch (err) {
-    console.error("oauth callback failed", provider, err);
+    console.error("oauth callback failed", err);
     return fail(err instanceof Error && err.message === "no_verified_email" ? "no_verified_email" : "oauth_failed");
   }
 
@@ -141,12 +95,12 @@ authRoutes.get("/:provider/callback", async (c) => {
     const linked = await tx
       .select({ userId: oauthAccounts.userId })
       .from(oauthAccounts)
-      .where(and(eq(oauthAccounts.provider, provider), eq(oauthAccounts.providerUserId, profile.providerUserId)))
+      .where(and(eq(oauthAccounts.provider, PROVIDER), eq(oauthAccounts.providerUserId, profile.providerUserId)))
       .limit(1);
 
     let id = linked[0]?.userId;
     if (!id) {
-      // Ghép theo email đã xác minh: cùng email → cùng tài khoản.
+      // Ghép theo email Google đã xác minh: cùng email → cùng tài khoản.
       const existing = await tx.select({ id: users.id }).from(users).where(eq(users.email, profile.email)).limit(1);
       id =
         existing[0]?.id ??
@@ -161,7 +115,7 @@ authRoutes.get("/:provider/callback", async (c) => {
             })
             .returning({ id: users.id })
         )[0]!.id;
-      await tx.insert(oauthAccounts).values({ provider, providerUserId: profile.providerUserId, userId: id });
+      await tx.insert(oauthAccounts).values({ provider: PROVIDER, providerUserId: profile.providerUserId, userId: id });
     }
     // Email được thêm vào danh sách giảng viên sau khi đã đăng ký → nâng quyền ở lần đăng nhập kế tiếp.
     if (isTeacher) await tx.update(users).set({ role: "teacher" }).where(eq(users.id, id));
