@@ -17,4 +17,5 @@ export type Me = z.infer<typeof meSchema>;
 export * from "./settings";
 export * from "./assignments";
 export * from "./signature";
+export * from "./starter";
 export * from "./grading";

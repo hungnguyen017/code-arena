@@ -1,4 +1,4 @@
-import type { Language, RunResult, SubmissionDetail, SubmissionListItem, TestRunView } from "@code-arena/shared";
+import { mergeSubmission, type Language, type LineRange, type RunResult, type StarterCode, type SubmissionDetail, type SubmissionListItem, type TestRunView } from "@code-arena/shared";
 import { AppError, badRequest, forbidden, notFound } from "../lib/errors";
 import { toCodeMetrics, toSubmissionDetail, toSubmissionListItem, toTestRunView } from "../mappers/submissions";
 import type { AssignmentRow, Repositories } from "../repositories";
@@ -8,6 +8,22 @@ import type { GradingService } from "./grading";
 import type { SettingsService } from "./settings";
 
 type CodeInput = { language: Language; sourceCode: string };
+
+/**
+ * Applies the assignment's starter template (if any) to submitted code: verifies locked parts and rebuilds the file.
+ * Returns the code to run/store plus the student's line ranges (null without a template).
+ */
+export function applyStarter(
+  starterCode: StarterCode | null | undefined,
+  language: Language,
+  sourceCode: string,
+): { sourceCode: string; editableRanges: LineRange[] | null } {
+  const template = starterCode?.[language];
+  if (!template) return { sourceCode, editableRanges: null };
+  const merged = mergeSubmission(template, sourceCode);
+  if (!merged.ok) throw badRequest("invalid_starter_regions", { message: merged.error });
+  return { sourceCode: merged.value.code, editableRanges: merged.value.ranges };
+}
 
 function assertLanguageAllowed(assignment: Pick<AssignmentRow, "languages">, language: Language) {
   if (!assignment.languages.includes(language)) throw badRequest("language_not_allowed", { allowed: assignment.languages });
@@ -27,11 +43,14 @@ export function createSubmissionService(repos: Repositories, settings: SettingsS
         throw forbidden("deadline_passed");
       }
 
+      const { sourceCode, editableRanges } = applyStarter(assignment.starterCode as StarterCode | null, body.language, body.sourceCode);
+
       const id = await repos.submissions.insert({
         assignmentId: assignment.id,
         studentId: user.id,
         language: body.language,
-        sourceCode: body.sourceCode,
+        sourceCode,
+        editableRanges,
         status: "queued",
       });
       try {
@@ -50,6 +69,7 @@ export function createSubmissionService(repos: Repositories, settings: SettingsS
       assertLanguageAllowed(assignment, body.language);
       const samples = await repos.assignments.listSampleTestCases(assignmentId);
       if (samples.length === 0) throw badRequest("no_sample_tests");
+      const { sourceCode } = applyStarter(assignment.starterCode as StarterCode | null, body.language, body.sourceCode);
       const signature = parseSignature(assignment.signature);
       if (!signature) throw badRequest("legacy_assignment", { message: LEGACY_ASSIGNMENT_MESSAGE });
 
@@ -59,7 +79,7 @@ export function createSubmissionService(repos: Repositories, settings: SettingsS
           runner,
           body.language,
           signature,
-          body.sourceCode,
+          sourceCode,
           samples.map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expectedOutput })),
           { timeLimitMs: assignment.timeLimitMs, memoryLimitMb: assignment.memoryLimitMb },
         );

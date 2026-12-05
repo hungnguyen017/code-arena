@@ -79,6 +79,8 @@ export const assignments = pgTable("assignments", {
   /** FunctionSignature (packages/shared/src/signature.ts). Null = legacy stdin/stdout assignment (no longer supported). */
   signature: jsonb("signature"),
   referenceSolution: text("reference_solution"),
+  /** StarterCode (packages/shared/src/starter.ts): teacher templates with editable regions, per language. {} = generated templates. */
+  starterCode: jsonb("starter_code").notNull().default(sql`'{}'::jsonb`),
   timeLimitMs: integer("time_limit_ms").notNull().default(2000),
   memoryLimitMb: integer("memory_limit_mb").notNull().default(256),
   deadlineAt: timestamp("deadline_at", { withTimezone: true }),
@@ -134,6 +136,11 @@ export const submissions = pgTable("submissions", {
     .references(() => users.id),
   language: languageEnum("language").notNull(),
   sourceCode: text("source_code").notNull(),
+  /**
+   * LineRange[] of the student's editable regions in source_code when the assignment has a starter template for this
+   * language (the rest is the teacher's locked code). Null = the whole file was written by the student.
+   */
+  editableRanges: jsonb("editable_ranges"),
   status: submissionStatusEnum("status").notNull().default("queued"),
   // Summary of the test run result (written by the JudgeSubmission workflow) for quick listing.
   verdict: verdictEnum("verdict"),

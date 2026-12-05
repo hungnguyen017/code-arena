@@ -20,7 +20,7 @@
  *
  * This is a heuristic analysis (not a full parser); see its limits in test/metrics.test.ts.
  */
-import type { CodeMetrics, Language, StyleIssue } from "@code-arena/shared";
+import type { CodeMetrics, Language, LineRange, StyleIssue } from "@code-arena/shared";
 
 const MAX_LINE = 100;
 const MAX_FN = 60;
@@ -806,4 +806,29 @@ export function computeMetrics(language: Language, source: string): CodeMetrics 
     longestFunctionLines: longest,
     styleIssues: issues.slice(0, MAX_ISSUES),
   };
+}
+
+/**
+ * Metrics for the student's lines only (teacher starter code does not count). Each editable region is analysed on its own
+ * and style issue lines are shifted back to real line numbers of the full file. Totals are summed; nesting/longest take the max.
+ * With `ranges` null/empty the whole file is analysed.
+ */
+export function computeStudentMetrics(language: Language, source: string, ranges: LineRange[] | null | undefined): CodeMetrics {
+  if (!ranges) return computeMetrics(language, source);
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const total: CodeMetrics = { loc: 0, sloc: 0, commentLines: 0, maxNestingDepth: 0, functionCount: 0, longestFunctionLines: 0, styleIssues: [] };
+  for (const r of ranges) {
+    if (r.to < r.from) continue;
+    const m = computeMetrics(language, lines.slice(r.from - 1, r.to).join("\n"));
+    total.loc += m.loc;
+    total.sloc += m.sloc;
+    total.commentLines += m.commentLines;
+    total.maxNestingDepth = Math.max(total.maxNestingDepth, m.maxNestingDepth);
+    total.functionCount += m.functionCount;
+    total.longestFunctionLines = Math.max(total.longestFunctionLines, m.longestFunctionLines);
+    for (const s of m.styleIssues) total.styleIssues.push({ ...s, line: s.line + r.from - 1 });
+  }
+  total.styleIssues.sort((a, b) => a.line - b.line);
+  total.styleIssues = total.styleIssues.slice(0, MAX_ISSUES);
+  return total;
 }

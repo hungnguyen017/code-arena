@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { languageSchema, studentRefSchema, submissionStatusSchema, verdictSchema, type Verdict } from "./common";
+import { languageSchema, studentRefSchema, submissionStatusSchema, verdictSchema, type Language, type Verdict } from "./common";
 import { gradeViewSchema } from "./grading";
 import { functionSignatureSchema, normalizeTestCase } from "./signature";
+import { parseTemplate } from "./starter";
 
 export { languageSchema, submissionStatusSchema, verdictSchema };
 export type { Language, SubmissionStatus, Verdict } from "./common";
@@ -74,6 +75,11 @@ export const assignmentInputSchema = z
     deadlineAt: z.iso.datetime({ offset: true }).nullable(),
     testCases: z.array(testCaseInputSchema).min(1).max(32),
     rubric: z.array(rubricCriterionInputSchema).min(1).max(10),
+    /**
+     * Optional teacher starter code per language, with editable regions marked by `@student-begin` / `@student-end`
+     * (see starter.ts). Languages without an entry use the generated template and the whole file is editable.
+     */
+    starterCode: z.partialRecord(languageSchema, z.string().max(50_000)).default({}),
   })
   .refine((a) => Math.abs(a.rubric.reduce((s, c) => s + c.maxPoints, 0) - RUBRIC_TOTAL) < 1e-6, {
     message: `Tổng điểm rubric phải bằng ${RUBRIC_TOTAL}`,
@@ -84,6 +90,14 @@ export const assignmentInputSchema = z
     path: ["rubric"],
   })
   .superRefine((a, ctx) => {
+    for (const [lang, template] of Object.entries(a.starterCode)) {
+      if (!a.languages.includes(lang as Language)) {
+        ctx.addIssue({ code: "custom", message: `Khung code cho ngôn ngữ không được chọn: ${lang}`, path: ["starterCode", lang] });
+        continue;
+      }
+      const r = parseTemplate(template ?? "");
+      if (!r.ok) ctx.addIssue({ code: "custom", message: `Khung code ${lang}: ${r.error}`, path: ["starterCode", lang] });
+    }
     a.testCases.forEach((t, i) => {
       const r = normalizeTestCase(a.signature, t.input, t.expectedOutput);
       if (!r.ok) ctx.addIssue({ code: "custom", message: `Test ${i + 1}: ${r.error}`, path: ["testCases", i] });
@@ -166,6 +180,8 @@ export const assignmentDetailSchema = z
     testCases: z.array(testCaseSchema),
     hiddenTestCount: z.number(),
     rubric: z.array(rubricCriterionSchema),
+    /** Teacher starter templates with editable regions, per language (empty object = generated templates). */
+    starterCode: z.partialRecord(languageSchema, z.string()),
   })
   .meta({ id: "AssignmentDetail" });
 export type AssignmentDetail = z.infer<typeof assignmentDetailSchema>;
@@ -203,6 +219,9 @@ export const codeMetricsSchema = z
   .meta({ id: "CodeMetrics" });
 export type CodeMetrics = z.infer<typeof codeMetricsSchema>;
 
+/** 1-based inclusive line range (see starter.ts LineRange); `from > to` = empty region. */
+export const lineRangeSchema = z.object({ from: z.int(), to: z.int() }).meta({ id: "LineRange" });
+
 export const submissionDetailSchema = z
   .object({
     id: z.string(),
@@ -210,6 +229,8 @@ export const submissionDetailSchema = z
     student: studentRefSchema,
     language: languageSchema,
     sourceCode: z.string(),
+    /** Lines the student wrote (editable regions of the teacher starter code); null = whole file is the student's. */
+    editableRanges: z.array(lineRangeSchema).nullable(),
     status: submissionStatusSchema,
     /** Overall verdict: AC if every test is AC; otherwise the verdict of the first failing test (CE takes priority). */
     verdict: verdictSchema.nullable(),

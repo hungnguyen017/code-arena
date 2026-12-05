@@ -1,4 +1,4 @@
-import type { CodeMetrics, GradeView, SubmissionDetail, SubmissionListItem, TestRunView } from "@code-arena/shared";
+import type { CodeMetrics, LineRange, GradeView, SubmissionDetail, SubmissionListItem, TestRunView } from "@code-arena/shared";
 import type { CodeMetricsRow, StudentRef, SubmissionRow, TestCaseRow, TestRunRow } from "../repositories";
 
 export function toCodeMetrics(m: CodeMetricsRow | undefined): CodeMetrics | null {
@@ -47,6 +47,7 @@ export function toSubmissionDetail(
     student,
     language: sub.language,
     sourceCode: sub.sourceCode,
+    editableRanges: (sub.editableRanges as LineRange[] | null) ?? null,
     status: sub.status,
     verdict: sub.verdict,
     passed: sub.passed,

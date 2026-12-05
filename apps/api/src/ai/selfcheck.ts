@@ -81,7 +81,7 @@ export function checkGradingOutputDetailed(
 
   // ---- 3. Prevent solution leaks in student-visible parts (feedback + reasoning)
   code = "leak";
-  const ref = buildReference(ctx.assignment.referenceSolution, ctx.assignment.language);
+  const ref = buildReference(ctx.assignment.referenceSolution, ctx.assignment.language, ctx.assignment.starterCode);
   const fb = output.feedback_for_student;
   const studentVisible: [string, string][] = [
     ...fb.strengths.map((s, i): [string, string] => [`feedback_for_student.strengths[${i}]`, s]),
@@ -123,6 +123,7 @@ export function checkGradingOutputDetailed(
       errors.push(`plagiarism_flag phải là ${ctx.flagged} theo báo cáo Nhóm 1.1 (đang là ${output.plagiarism_flag}).`);
     const lineCount = codeLineCount(ctx.submission.sourceCode);
     const ranges = ctx.similarity?.matched_lines ?? [];
+    const student = ctx.submission.editableRanges?.filter((r) => r.to >= r.from);
     code = "viva";
     if (ctx.flagged) {
       if (output.viva_questions.length !== ctx.vivaQuestionCount)
@@ -133,6 +134,10 @@ export function checkGradingOutputDetailed(
         if (!q.expected_answer.trim()) errors.push(`viva_questions[${i}].expected_answer trống; cần đáp án mong đợi cho giảng viên.`);
         if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > lineCount) {
           errors.push(`viva_questions[${i}].target_lines ${a}-${b} không hợp lệ (cần 1 ≤ from_line ≤ to_line ≤ ${lineCount}).`);
+        } else if (!ranges.length && student?.length && !student.some((r) => r.from <= a && b <= r.to)) {
+          errors.push(
+            `viva_questions[${i}].target_lines ${a}-${b} nằm ngoài code sinh viên tự viết (${student.map((r) => `${r.from}-${r.to}`).join(", ")}); phần còn lại là khung code của giáo viên.`,
+          );
         } else if (ranges.length && !ranges.some((r) => r.from_line <= a && b <= r.to_line)) {
           errors.push(
             `viva_questions[${i}].target_lines ${a}-${b} không nằm trong đoạn nghi vấn nào (matched_lines: ${ranges.map((r) => `${r.from_line}-${r.to_line}`).join(", ")}).`,

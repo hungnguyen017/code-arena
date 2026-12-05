@@ -1,5 +1,5 @@
-import { formatInput, templateFor, type AssignmentDetail, type Language, type RunResult, type SubmissionListItem } from "@code-arena/shared";
-import { CircleAlert, Loader2, Play, Send } from "lucide-react";
+import { formatInput, mergeSubmission, starterFor, type AssignmentDetail, type Language, type RunResult, type SubmissionListItem } from "@code-arena/shared";
+import { CircleAlert, Loader2, Lock, Play, RotateCcw, Send, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -23,6 +23,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ApiError, errorMessage } from "@/lib/api";
 import { LANGUAGE_LABEL } from "@/lib/teacherApi";
 import { formatDeadline, getAssignment, listSubmissions, runSamples, submitCode } from "@/lib/studentApi";
+import { acceptFor, readSourceFile } from "@/lib/sourceFile";
+import { ensureNonEmptyRegions, fitIntoTemplate } from "@/lib/starterRegions";
+
+/** Readable message for run/submit errors; the API's invalid_starter_regions carries a message for the student. */
+function submitErrorText(e: unknown): string {
+  const body = e instanceof ApiError ? (e.body as { error?: string; message?: string } | null) : null;
+  if (body?.error === "invalid_starter_regions")
+    return body.message ?? "Phần code bị khoá của giáo viên đã bị thay đổi. Hãy bấm \"Khôi phục khung code\".";
+  return errorMessage(e);
+}
 
 export function StudentAssignmentPage() {
   const { id = "" } = useParams();
@@ -35,15 +45,31 @@ export function StudentAssignmentPage() {
   const [result, setResult] = useState<RunResult | null>(null);
   const [busy, setBusy] = useState<"run" | "submit" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const draftKey = (lang: string) => `code-arena:draft:${id}:${lang}`;
   const LAST_KEY = `code-arena:lang:${id}`;
 
-  /** Initial code for a language: that language's draft, or the template code if none. */
+  /** Starting code for a language: the teacher's template (with editable regions) or the generated one. */
+  function starterCode(detail: AssignmentDetail, lang: Language): string {
+    return detail.signature ? starterFor(detail.signature, lang, detail.starterCode) : (detail.starterCode[lang] ?? "");
+  }
+
+  /**
+   * Initial code for a language: that language's draft, or the starter code if none. A draft that no longer fits the
+   * teacher's template (the template was changed since) is discarded.
+   */
   function initialCode(detail: AssignmentDetail, lang: Language): string {
     const draft = localStorage.getItem(draftKey(lang));
-    if (draft !== null) return draft;
-    return detail.signature ? templateFor(detail.signature, lang) : "";
+    const template = detail.starterCode[lang];
+    if (draft !== null) {
+      if (template === undefined || mergeSubmission(template, draft).ok) return draft;
+      localStorage.removeItem(draftKey(lang));
+      toast.info("Khung code đã được giáo viên cập nhật, đã tải lại.");
+    }
+    return starterCode(detail, lang);
   }
 
   useEffect(() => {
@@ -95,6 +121,61 @@ export function StudentAssignmentPage() {
     setResult(null);
   }
 
+  /** Loads an uploaded .py/.cpp file into the editor (switching language if needed); the student then runs/submits as usual. */
+  async function loadFile(file: File) {
+    if (!a || !language) return;
+    const r = await readSourceFile(file, a.languages);
+    if (!r.ok) return void toast.error(r.message);
+    // With a teacher template the file must keep the locked code (or, for a single region, is put inside it).
+    let newCode = r.code;
+    let wrapped = false;
+    const template = a.starterCode[r.language];
+    if (template !== undefined) {
+      const fit = fitIntoTemplate(template, r.code);
+      if (!fit.ok) return void toast.error(`Không nạp được ${file.name}: ${fit.error}`);
+      newCode = fit.code;
+      wrapped = fit.wrapped;
+    }
+    const current = code ?? "";
+    const starter = starterCode(a, language);
+    const untouched = !current.trim() || current === starter || current === ensureNonEmptyRegions(starter);
+    if (!untouched && !window.confirm(`Thay code trong trình soạn thảo bằng nội dung file ${file.name}?`)) return;
+    window.clearTimeout(timer.current);
+    if (r.language !== language) {
+      localStorage.setItem(draftKey(language), current);
+      localStorage.setItem(LAST_KEY, r.language);
+      setLanguage(r.language);
+    }
+    localStorage.setItem(draftKey(r.language), newCode);
+    setCode(newCode);
+    setResult(null);
+    toast.success(
+      wrapped
+        ? `Đã đặt nội dung ${file.name} vào vùng được sửa của khung code. Kiểm tra lại rồi bấm "Chạy thử" hoặc "Nộp bài".`
+        : `Đã nạp ${file.name}. Bấm "Chạy thử" hoặc "Nộp bài" như bình thường.`,
+    );
+  }
+
+  /** Puts the starter code (teacher template or generated) back into the editor. */
+  function resetToStarter() {
+    if (!a || !language) return;
+    window.clearTimeout(timer.current);
+    const starter = starterCode(a, language);
+    localStorage.setItem(draftKey(language), starter);
+    setCode(starter);
+    setResult(null);
+    toast.success("Đã khôi phục khung code.");
+  }
+
+  /** Client-side check that the locked parts of a teacher template are intact; shows the error if not. */
+  function regionsOk(src: string): boolean {
+    const template = a && language ? a.starterCode[language] : undefined;
+    if (template === undefined) return true;
+    const m = mergeSubmission(template, src);
+    if (!m.ok) toast.error(`${m.error}`, { description: 'Bấm "Khôi phục khung code" để tải lại khung của giáo viên.' });
+    return m.ok;
+  }
+
   if (error)
     return (
       <Alert variant="destructive">
@@ -115,10 +196,12 @@ export function StudentAssignmentPage() {
     );
 
   const d = formatDeadline(a.deadlineAt);
+  const hasTemplate = a.starterCode[language] !== undefined;
   const samples = a.testCases.filter((t) => t.isSample);
 
   async function run() {
     if (!a || !language || !code?.trim()) return void toast.error("Chưa có code để chạy.");
+    if (!regionsOk(code)) return;
     setBusy("run");
     try {
       setResult(await runSamples(a.id, language, code));
@@ -127,7 +210,7 @@ export function StudentAssignmentPage() {
         toast.error("Bài này chưa có test mẫu để chạy thử.");
       else if (e instanceof ApiError && e.status === 502)
         toast.error(`Lỗi hệ thống chấm: ${(e.body as { message?: string } | null)?.message ?? ""}`);
-      else toast.error(errorMessage(e));
+      else toast.error(submitErrorText(e));
     } finally {
       setBusy(null);
     }
@@ -135,6 +218,7 @@ export function StudentAssignmentPage() {
 
   async function submit() {
     if (!a || !language || !code?.trim()) return void toast.error("Chưa có code để nộp.");
+    if (!regionsOk(code)) return;
     setBusy("submit");
     try {
       const { id: sid } = await submitCode(a.id, language, code);
@@ -144,7 +228,7 @@ export function StudentAssignmentPage() {
     } catch (e) {
       if (e instanceof ApiError && (e.body as { error?: string } | null)?.error === "deadline_passed")
         toast.error("Đã quá hạn nộp bài.");
-      else toast.error(errorMessage(e));
+      else toast.error(submitErrorText(e));
       setBusy(null);
     }
   }
@@ -226,7 +310,7 @@ export function StudentAssignmentPage() {
           <Card>
             <CardHeader><CardTitle>Bài làm</CardTitle></CardHeader>
             <CardContent className="grid gap-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted-foreground">Ngôn ngữ</span>
                 <Select value={language} onValueChange={(v) => switchLanguage(v as Language)}>
                   <SelectTrigger className="w-32" aria-label="Ngôn ngữ"><SelectValue /></SelectTrigger>
@@ -234,14 +318,76 @@ export function StudentAssignmentPage() {
                     {a.languages.map((l) => <SelectItem key={l} value={l}>{l === "cpp" ? "C++" : "Python"}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                <Button variant="outline" size="sm" className="ml-auto" disabled={busy !== null} onClick={() => setResetOpen(true)}>
+                  <RotateCcw />
+                  Khôi phục khung code
+                </Button>
+                <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => fileInput.current?.click()}>
+                  <Upload />
+                  Tải file lên
+                </Button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  className="hidden"
+                  accept={acceptFor(a.languages)}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void loadFile(f);
+                  }}
+                />
               </div>
-              <CodeEditor value={code} onChange={onChange} language={language} />
+              <div
+                className={dragging ? "rounded-md ring-2 ring-primary ring-offset-2" : undefined}
+                // Capture phase: file drags are handled here before Monaco sees them (it would otherwise insert the file
+                // or let the browser open it). Text dragged inside the editor isn't "Files" and goes to Monaco as usual.
+                onDragEnterCapture={(e) => {
+                  if (!e.dataTransfer.types.includes("Files")) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragging(true);
+                }}
+                onDragOverCapture={(e) => {
+                  if (!e.dataTransfer.types.includes("Files")) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = "copy";
+                  setDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+                }}
+                onDropCapture={(e) => {
+                  if (!e.dataTransfer.types.includes("Files")) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragging(false);
+                  const f = e.dataTransfer.files[0];
+                  if (f) void loadFile(f);
+                }}
+              >
+                <CodeEditor value={code} onChange={onChange} language={language} lockedRegions={hasTemplate} />
+              </div>
+              {hasTemplate && (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Lock className="size-3.5 shrink-0" />
+                  <span>
+                    <span className="mr-1 inline-block h-3 w-5 rounded-sm border bg-slate-500/15 align-middle" />
+                    Nền xám là code của giáo viên, chỉ sửa trong vùng trắng.
+                  </span>
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Có thể gõ trực tiếp hoặc tải lên / kéo thả 1 file {acceptFor(a.languages)}.{" "}
+                {hasTemplate ? "File tải lên phải giữ nguyên code của giáo viên (hoặc chỉ chứa phần code của bạn nếu khung có một vùng sửa)." : "Chỉ viết hàm theo đề, không cần hàm main."}
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" disabled={busy !== null} onClick={run}>
                   {busy === "run" ? <Loader2 className="animate-spin" /> : <Play />}
                   {busy === "run" ? "Đang chạy…" : "Chạy thử (test mẫu)"}
                 </Button>
-                <Button disabled={busy !== null || d.past} onClick={() => setConfirmOpen(true)}>
+                <Button disabled={busy !== null || d.past} onClick={() => regionsOk(code) && setConfirmOpen(true)}>
                   {busy === "submit" ? <Loader2 className="animate-spin" /> : <Send />}
                   {busy === "submit" ? "Đang nộp…" : "Nộp bài"}
                 </Button>
@@ -302,6 +448,21 @@ export function StudentAssignmentPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>Hủy</AlertDialogCancel>
             <AlertDialogAction onClick={submit}>Nộp bài</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Khôi phục khung code?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Code hiện tại ({language === "cpp" ? "C++" : "Python"}) sẽ bị thay bằng khung code ban đầu của bài. Không thể hoàn tác.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Hủy</AlertDialogCancel>
+            <AlertDialogAction onClick={resetToStarter}>Khôi phục</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
