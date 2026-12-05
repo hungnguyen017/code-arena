@@ -1,5 +1,5 @@
 import { formatInput, templateFor, type AssignmentDetail, type Language, type RunResult, type SubmissionListItem } from "@code-arena/shared";
-import { CircleAlert, Loader2, Play, Send } from "lucide-react";
+import { CircleAlert, Loader2, Play, Send, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ApiError, errorMessage } from "@/lib/api";
 import { LANGUAGE_LABEL } from "@/lib/teacherApi";
 import { formatDeadline, getAssignment, listSubmissions, runSamples, submitCode } from "@/lib/studentApi";
+import { acceptFor, readSourceFile } from "@/lib/sourceFile";
 
 export function StudentAssignmentPage() {
   const { id = "" } = useParams();
@@ -36,6 +37,8 @@ export function StudentAssignmentPage() {
   const [busy, setBusy] = useState<"run" | "submit" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const draftKey = (lang: string) => `code-arena:draft:${id}:${lang}`;
   const LAST_KEY = `code-arena:lang:${id}`;
 
@@ -93,6 +96,26 @@ export function StudentAssignmentPage() {
     setLanguage(next);
     setCode(initialCode(a, next));
     setResult(null);
+  }
+
+  /** Loads an uploaded .py/.cpp file into the editor (switching language if needed); the student then runs/submits as usual. */
+  async function loadFile(file: File) {
+    if (!a || !language) return;
+    const r = await readSourceFile(file, a.languages);
+    if (!r.ok) return void toast.error(r.message);
+    const current = code ?? "";
+    const untouched = !current.trim() || (a.signature && current === templateFor(a.signature, language));
+    if (!untouched && !window.confirm(`Thay code trong trình soạn thảo bằng nội dung file ${file.name}?`)) return;
+    window.clearTimeout(timer.current);
+    if (r.language !== language) {
+      localStorage.setItem(draftKey(language), current);
+      localStorage.setItem(LAST_KEY, r.language);
+      setLanguage(r.language);
+    }
+    localStorage.setItem(draftKey(r.language), r.code);
+    setCode(r.code);
+    setResult(null);
+    toast.success(`Đã nạp ${file.name}. Bấm "Chạy thử" hoặc "Nộp bài" như bình thường.`);
   }
 
   if (error)
@@ -234,8 +257,42 @@ export function StudentAssignmentPage() {
                     {a.languages.map((l) => <SelectItem key={l} value={l}>{l === "cpp" ? "C++" : "Python"}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                <Button variant="outline" size="sm" className="ml-auto" disabled={busy !== null} onClick={() => fileInput.current?.click()}>
+                  <Upload />
+                  Tải file lên
+                </Button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  className="hidden"
+                  accept={acceptFor(a.languages)}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void loadFile(f);
+                  }}
+                />
               </div>
-              <CodeEditor value={code} onChange={onChange} language={language} />
+              <div
+                className={dragging ? "rounded-md ring-2 ring-primary ring-offset-2" : undefined}
+                onDragOver={(e) => {
+                  if (!e.dataTransfer.types.includes("Files")) return;
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  if (!e.dataTransfer.files.length) return;
+                  e.preventDefault();
+                  setDragging(false);
+                  void loadFile(e.dataTransfer.files[0]!);
+                }}
+              >
+                <CodeEditor value={code} onChange={onChange} language={language} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Có thể gõ trực tiếp hoặc tải lên / kéo thả 1 file {acceptFor(a.languages)}. Chỉ viết hàm theo đề, không cần hàm main.
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" disabled={busy !== null} onClick={run}>
                   {busy === "run" ? <Loader2 className="animate-spin" /> : <Play />}
